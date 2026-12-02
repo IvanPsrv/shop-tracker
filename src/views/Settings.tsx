@@ -1,0 +1,156 @@
+import { useRef, useState } from 'react';
+import type { Store } from '../App';
+import type { Settings } from '../lib/model';
+import { addMonths, fmtMonth, monthOf } from '../lib/dates';
+import { copyText } from '../lib/clip';
+import { monthShareText } from '../lib/share';
+import { decodeTemplate, encodeTemplate, templateMessage } from '../lib/template';
+import { appUrl } from '../lib/platform';
+import { MonthNav, Section } from '../components';
+import { GoalFields, RateFields, RuleFields } from './fields';
+
+export function SettingsView({ store, month }: { store: Store; month: string }) {
+  const s = store.settings;
+  const current = monthOf(store.today);
+  const [m, setM] = useState(month);
+  const cfg = store.settingsFor(m);
+  const [importText, setImportText] = useState('');
+  const [takeSettings, setTakeSettings] = useState(true);
+  const [importMsg, setImportMsg] = useState('');
+  const [tplText, setTplText] = useState('');
+  const [tplPending, setTplPending] = useState<Settings | null>(null);
+  const [tplMsg, setTplMsg] = useState('');
+  const [url, setUrl] = useState(store.syncUrl);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const doImport = async (text: string) => {
+    try { setImportMsg(await store.importData(text, takeSettings)); setImportText(''); }
+    catch (e) { setImportMsg('Import fehlgeschlagen: ' + (e as Error).message); }
+  };
+  const readTemplate = (text: string) => {
+    try { setTplPending(decodeTemplate(text)); setTplMsg(''); }
+    catch (e) { setTplPending(null); setTplMsg((e as Error).message); }
+  };
+  const shareTemplate = async () => {
+    const text = templateMessage(encodeTemplate(store.settingsFor(current)), appUrl());
+    if (navigator.share) {
+      try { await navigator.share({ text }); return; }
+      catch (e) { if ((e as Error).name === 'AbortError') return; }
+    }
+    store.toast((await copyText(text)) ? 'Vorlage kopiert – jetzt z. B. in WhatsApp einfügen' : 'Kopieren fehlgeschlagen');
+  };
+
+  return (
+    <div className="stack">
+      <Section title="Ziele & Provision">
+        <MonthNav label={fmtMonth(m)} onPrev={() => setM(addMonths(m, -1))} onNext={() => setM(addMonths(m, 1))} />
+        <p className="small muted">
+          {m >= current
+            ? `Gilt für ${fmtMonth(m)} und alle folgenden Monate. Vergangene Monate behalten ihre Ziele.`
+            : `Nur für ${fmtMonth(m)} (vergangener Monat).`}
+        </p>
+        <h3>Monatsziele</h3>
+        <GoalFields key={`g-${m}`} goals={cfg.goals} onChange={(goals) => store.saveMonthCfg(m, { goals, rates: cfg.rates })} />
+        <h3>Provision pro Abschluss</h3>
+        <RateFields key={`r-${m}`} rates={cfg.rates} onChange={(rates) => store.saveMonthCfg(m, { goals: cfg.goals, rates })} />
+      </Section>
+
+      <Section title="Regeln">
+        <RuleFields s={s} onChange={(p) => store.saveSettings({ ...s, ...p })} />
+      </Section>
+
+      <Section title="Datensicherung">
+        <p className="small muted">
+          Speicher: {store.persisted === true ? 'dauerhaft (persistent) ✓' : store.persisted === false ? 'nicht dauerhaft – App zum Homescreen hinzufügen und regelmäßig sichern!' : 'Status unbekannt'}
+          <br />Letztes Backup: {store.lastBackup ? new Date(store.lastBackup).toLocaleString('de-DE') : 'noch nie'}
+        </p>
+        <div className="stack">
+          <button type="button" className="btn inv" onClick={store.exportFile}>JSON-Backup teilen / speichern</button>
+          <button type="button" className="btn" onClick={async () => {
+            const ok = await copyText(store.exportJson());
+            if (ok) await store.markBackup();
+            store.toast(ok ? 'JSON kopiert' : 'Kopieren fehlgeschlagen');
+          }}>JSON kopieren</button>
+          <button type="button" className="btn" onClick={async () => store.toast((await copyText(monthShareText(month, store.days, store.settingsFor(month), store.today))) ? 'Monat kopiert' : 'Kopieren fehlgeschlagen')}>
+            Monat für Chat kopieren
+          </button>
+        </div>
+      </Section>
+
+      <Section title="Import">
+        <p className="small muted">Pro Tag gewinnt der neuere Stand. Gelöschte Tage bleiben gelöscht. Zahlen werden geprüft, unbekannte Felder ignoriert.</p>
+        <div className="toggles">
+          <button type="button" className={`toggle${takeSettings ? ' on' : ''}`} aria-pressed={takeSettings} onClick={() => setTakeSettings(!takeSettings)}>
+            <span className="tick">{takeSettings ? '✓' : ''}</span><span>Einstellungen aus der Datei übernehmen</span>
+          </button>
+        </div>
+        <input ref={fileRef} type="file" accept="application/json,.json,text/plain" hidden onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (f) await doImport(await f.text());
+          e.target.value = '';
+        }} />
+        <div className="stack top">
+          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>Datei wählen…</button>
+          <textarea rows={3} placeholder="…oder JSON hier einfügen" value={importText} onChange={(e) => setImportText(e.target.value)} aria-label="JSON einfügen" />
+          <button type="button" className="btn" disabled={!importText.trim()} onClick={() => doImport(importText)}>Eingefügten Text importieren</button>
+        </div>
+        {importMsg && <p className="small strong">{importMsg}</p>}
+      </Section>
+
+      <Section title="Team-Vorlage">
+        <p className="small muted">
+          Teilt den App-Link mit deinen Zielen, Provisionssätzen und Regeln von {fmtMonth(current)}, z. B. in der WhatsApp-Gruppe. Deine Verkaufszahlen sind nicht enthalten.
+        </p>
+        <button type="button" className="btn" onClick={shareTemplate}>Vorlage teilen</button>
+        <div className="stack top">
+          <textarea rows={2} placeholder="Vorlage einfügen (ST1.…)" value={tplText} onChange={(e) => setTplText(e.target.value)} aria-label="Vorlage einfügen" />
+          <div className="row">
+            <button type="button" className="btn" disabled={!tplText.trim()} onClick={() => readTemplate(tplText)}>Vorlage prüfen</button>
+            <button type="button" className="btn" onClick={async () => {
+              try { const t = await navigator.clipboard.readText(); setTplText(t); readTemplate(t); }
+              catch { setTplMsg('Kein Zugriff auf die Zwischenablage. Bitte ins Feld einfügen.'); }
+            }}>Aus Zwischenablage</button>
+          </div>
+        </div>
+        {tplMsg && <p className="small strong">{tplMsg}</p>}
+        {tplPending && (
+          <div className="confirm">
+            <span>
+              Vorlage übernehmen? Ziele und Provisionssätze ab {fmtMonth(current)} und die Regeln werden ersetzt
+              (Provision Min {tplPending.goals.provMin} €, Ziel {tplPending.goals.provMax} €, Tickets {tplPending.goals.tickets}).
+            </span>
+            <div className="row">
+              <button type="button" className="btn inv" onClick={async () => {
+                await store.applyTemplate(tplPending);
+                setTplPending(null); setTplText(''); setM(current);
+                store.toast('Vorlage übernommen');
+              }}>Übernehmen</button>
+              <button type="button" className="btn" onClick={() => setTplPending(null)}>Abbrechen</button>
+            </div>
+          </div>
+        )}
+      </Section>
+
+      <Section title="Google-Sheet-Sync (optional)">
+        <p className="small muted">Web-App-URL deines Apps Scripts (siehe README). Sendet nach jeder Änderung eine Zeile pro Tag in <b>dein</b> Sheet. Leer = aus.</p>
+        <label className="field">
+          <span>Webhook-URL</span>
+          <input type="url" inputMode="url" placeholder="https://script.google.com/macros/s/…/exec" value={url} onChange={(e) => setUrl(e.target.value.trim())} />
+        </label>
+        <div className="row top">
+          <button type="button" className="btn" disabled={url === store.syncUrl || (!!url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url))}
+            onClick={async () => { await store.setSyncUrl(url); store.toast('URL gespeichert'); }}>Speichern</button>
+          <button type="button" className="btn" disabled={!store.syncUrl} onClick={async () => store.toast(await store.syncAll())}>Alles senden</button>
+        </div>
+        {store.syncState && <p className="small muted">{store.syncState}</p>}
+      </Section>
+
+      <Section title="Datenschutz">
+        <p className="small muted">
+          Alle Daten liegen nur auf diesem Gerät (IndexedDB). Es gibt kein Konto und keinen Server. Niemand außer dir sieht deine Zahlen, auch nicht Shopleitung oder Firma, außer du teilst sie selbst
+          (Chat-Text, Backup, optionaler Google-Sync in dein eigenes Sheet). Kein Tracking. Bitte keine Kundendaten eintragen: keine Namen, Nummern oder Adressen.
+        </p>
+      </Section>
+    </div>
+  );
+}

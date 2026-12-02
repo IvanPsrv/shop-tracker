@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { type Day, type DayMap, type DayRecord, type MonthCfg, type MonthCfgs, type Settings, defaultSettings, forMonth, isDeleted } from './lib/model';
+import { getMeta, loadDays, putDay, putDays, requestPersist, setMeta } from './lib/db';
+import { monthOf, todayKey } from './lib/dates';
+import { buildExport, mergeCfgs, mergeDays, parseImport, sanitizeCfgs, sanitizeSettings } from './lib/importExport';
+import { pushRows, syncRow } from './lib/sync';
+import { shareOrDownload } from './lib/clip';
+import { needsInstallHint } from './lib/platform';
+import { InstallHint } from './components';
+import { Overview } from './views/Overview';
+import { DayEntry } from './views/DayEntry';
+import { MonthTable } from './views/MonthTable';
+import { Weekdays } from './views/Weekdays';
+import { SettingsView } from './views/Settings';
+import { Setup } from './views/Setup';
+
+export type Tab = 'uebersicht' | 'tag' | 'tabelle' | 'woche' | 'einst';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'uebersicht', label: 'Übersicht' },
+  { id: 'tag', label: 'Tag' },
+  { id: 'tabelle', label: 'Tabelle' },
+  { id: 'woche', label: 'Woche' },
+  { id: 'einst', label: 'Mehr' },
+];
+const BACKUP_DAYS = 7;
+
+export interface ToastAction { label: string; run: () => void }
+
+export interface Store {
+  /** Regeln + Ziele/Sätze als Vorgabe für neue Monate */
+  settings: Settings;
+  /** Einstellungen mit den Zielen/Sätzen, die im Monat gelten */
+  settingsFor: (ym: string) => Settings;
+  days: DayMap;
+  today: string;
+  saveDay: (k: string, d: Day) => Promise<void>;
+  deleteDay: (k: string) => Promise<void>;
+  saveSettings: (s: Settings) => Promise<void>;
+  saveMonthCfg: (ym: string, cfg: MonthCfg) => Promise<void>;
+  applyTemplate: (s: Settings) => Promise<void>;
+  finishSetup: (s: Settings) => Promise<void>;
+  exportJson: () => string;
+  exportFile: () => Promise<void>;
+  markBackup: () => Promise<void>;
+  importData: (text: string, takeSettings: boolean) => Promise<string>;
+  lastBackup: number | null;
+  persisted: boolean | null;
+  syncUrl: string;
+  setSyncUrl: (u: string) => Promise<void>;
+  syncAll: () => Promise<string>;
+  syncState: string;
+  toast: (msg: string, action?: ToastAction) => void;
+}
+
+function useWide() {
+  const q = '(min-width: 900px)';
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const h = () => setWide(m.matches);
+    m.addEventListener('change', h);
+    return () => m.removeEventListener('change', h);
+  }, []);
+  return wide;
+}
+
+export function App() {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [settings, setSettings] = useState<Settings>(defaultSettings);
+  const [cfgs, setCfgs] = useState<MonthCfgs>({});
+  const [days, setDays] = useState<DayMap>({});
+  const [lastBackup, setLastBackup] = useState<number | null>(null);
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+  const [syncUrl, setSyncUrlState] = useState('');
+  const [syncState, setSyncState] = useState('');
+  const [today, setToday] = useState(todayKey());
+  const [tab, setTab] = useState<Tab>('tag');
+  const [date, setDate] = useState(today);
+  const [month, setMonth] = useState(monthOf(today));
+  const [toastState, setToastState] = useState<{ id: number; msg: string; action?: ToastAction } | null>(null);
+  const wide = useWide();
+  const daysRef = useRef(days); daysRef.current = days;
+  const settingsRef = useRef(settings); settingsRef.current = settings;
+  const cfgsRef = useRef(cfgs); cfgsRef.current = cfgs;
+  const syncUrlRef = useRef(syncUrl); syncUrlRef.current = syncUrl;
+
+  const toast = useCallback((msg: string, action?: ToastAction) => {
+    const id = Date.now() + Math.random();
+    setToastState({ id, msg, action });
+    setTimeout(() => setToastState((c) => (c?.id === id ? null : c)), action ? 6000 : 2600);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [d, s, c, lb, url] = await Promise.all([
+          loadDays(), getMeta<unknown>('settings'), getMeta<unknown>('monthCfgs'), getMeta<number>('lastBackup'), getMeta<string>('syncUrl'),
+        ]);
+        setDays(d);
+        if (s) setSettings(sanitizeSettings(s)); else setNeedsSetup(true);
+        setCfgs(sanitizeCfgs(c));
+        setLastBackup(lb ?? null);
+        setSyncUrlState(url ?? '');
+        setLoaded(true);
+        setPersisted(await requestPersist());
+      } catch (e) {
+        setError('Speicher (IndexedDB) nicht verfügbar: ' + (e as Error).message);
+      }
+    })();
+    // „Heute“ aktualisieren, wenn die App über Nacht offen bleibt
+    const t = setInterval(() => setToday(todayKey()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // ---- Google-Sync (optional) ----
+  const flushSync = useCallback(async () => {
+    const url = syncUrlRef.current;
+    if (!url || !navigator.onLine) return;
+    const pending = (await getMeta<string[]>('syncPending')) ?? [];
+    if (!pending.length) return;
+    try {
+      await pushRows(url, pending.map((k) => syncRow(k, daysRef.current, forMonth(settingsRef.current, cfgsRef.current, monthOf(k)))));
+      const now = (await getMeta<string[]>('syncPending')) ?? [];
+      await setMeta('syncPending', now.filter((k) => !pending.includes(k)));
+      setSyncState(`Sync ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`);
+    } catch {
+      setSyncState('Sync ausstehend (offline?)');
+    }
+  }, []);
+  const queueSync = useCallback(async (keys: string[]) => {
+    if (!syncUrlRef.current) return;
+    const p = new Set((await getMeta<string[]>('syncPending')) ?? []);
+    keys.forEach((k) => p.add(k));
+    await setMeta('syncPending', [...p]);
+    setTimeout(flushSync, 1500);
+  }, [flushSync]);
+  useEffect(() => {
+    window.addEventListener('online', flushSync);
+    return () => window.removeEventListener('online', flushSync);
+  }, [flushSync]);
+
+  const persistCfgs = useCallback(async (next: MonthCfgs) => {
+    cfgsRef.current = next;
+    setCfgs(next);
+    await setMeta('monthCfgs', next);
+  }, []);
+  const saveSettings = useCallback(async (s: Settings) => {
+    settingsRef.current = s;
+    setSettings(s);
+    await setMeta('settings', s);
+  }, []);
+  /** Ziele eines Monats ändern; ab dem aktuellen Monat werden sie auch Vorgabe für alle folgenden. */
+  const saveMonthCfg = useCallback(async (ym: string, cfg: MonthCfg) => {
+    await persistCfgs({ ...cfgsRef.current, [ym]: cfg });
+    if (ym >= monthOf(todayKey())) await saveSettings({ ...settingsRef.current, goals: cfg.goals, rates: cfg.rates });
+  }, [persistCfgs, saveSettings]);
+  const applyTemplate = useCallback(async (s: Settings) => {
+    await saveSettings(s);
+    await saveMonthCfg(monthOf(todayKey()), { goals: s.goals, rates: s.rates });
+  }, [saveSettings, saveMonthCfg]);
+
+  const writeDay = useCallback(async (k: string, rec: DayRecord) => {
+    const ym = monthOf(k);
+    // Erster Eintrag im Monat: Ziele/Sätze für diesen Monat festschreiben, damit spätere Änderungen ihn nicht verändern.
+    if (!isDeleted(rec) && !cfgsRef.current[ym]) {
+      const s = settingsRef.current;
+      await persistCfgs({ ...cfgsRef.current, [ym]: { goals: s.goals, rates: s.rates } });
+    }
+    daysRef.current = { ...daysRef.current, [k]: rec };
+    setDays(daysRef.current);
+    await putDay(k, rec);
+    queueSync([k]);
+  }, [queueSync, persistCfgs]);
+
+  const exportJson = useCallback(() => JSON.stringify(buildExport(settingsRef.current, daysRef.current, cfgsRef.current), null, 1), []);
+  const markBackup = useCallback(async () => { const n = Date.now(); setLastBackup(n); await setMeta('lastBackup', n); }, []);
+
+  const store: Store = {
+    settings, days, today, lastBackup, persisted, syncUrl, syncState, toast,
+    settingsFor: (ym) => forMonth(settings, cfgs, ym),
+    saveDay: (k, d) => writeDay(k, { ...d, ts: Date.now() }),
+    deleteDay: async (k) => {
+      const prev = daysRef.current[k];
+      await writeDay(k, { del: true, ts: Date.now() });
+      if (prev && !isDeleted(prev)) toast('Tag gelöscht', { label: 'Rückgängig', run: () => { void writeDay(k, { ...prev, ts: Date.now() }); } });
+    },
+    saveSettings,
+    saveMonthCfg,
+    applyTemplate,
+    finishSetup: async (s) => { await applyTemplate(s); setNeedsSetup(false); setTab('tag'); },
+    exportJson,
+    markBackup,
+    exportFile: async () => {
+      const r = await shareOrDownload(`shop-tracker-${todayKey()}.json`, exportJson());
+      if (r !== 'cancelled') { await markBackup(); toast(r === 'shared' ? 'Backup geteilt' : 'Backup heruntergeladen'); }
+    },
+    importData: async (text, takeSettings) => {
+      const p = parseImport(text);
+      const { merged, changed } = mergeDays(daysRef.current, p.days);
+      await putDays(Object.fromEntries(changed.map((k) => [k, merged[k]])));
+      daysRef.current = merged;
+      setDays(merged);
+      await persistCfgs(mergeCfgs(cfgsRef.current, p.cfgs, takeSettings));
+      if (takeSettings && p.settings) { await saveSettings(p.settings); setNeedsSetup(false); }
+      const total = Object.keys(p.days).length;
+      return `${total} Tage in der Datei · ${changed.length} übernommen · ${total - changed.length} unverändert (lokal neuer/gleich)` +
+        (p.skipped.length ? ` · ${p.skipped.length} ungültig übersprungen` : '') +
+        (takeSettings && p.settings ? ' · Einstellungen übernommen' : '');
+    },
+    setSyncUrl: async (u) => { setSyncUrlState(u); syncUrlRef.current = u; await setMeta('syncUrl', u); },
+    syncAll: async () => {
+      if (!syncUrlRef.current) return 'Keine URL hinterlegt.';
+      await queueSync(Object.keys(daysRef.current));
+      await flushSync();
+      return 'Alle Tage gesendet.';
+    },
+  };
+
+  const openDay = (k: string) => { setDate(k); setTab('tag'); window.scrollTo(0, 0); };
+
+  const toastEl = toastState && (
+    <div className="toast" role="status">
+      <span>{toastState.msg}</span>
+      {toastState.action && (
+        <button type="button" onClick={() => { toastState.action!.run(); setToastState(null); }}>{toastState.action.label}</button>
+      )}
+    </div>
+  );
+
+  if (error) return <main className="app"><div className="card"><h2>Fehler</h2><p>{error}</p></div></main>;
+  if (!loaded) return <main className="app"><p className="muted pad">Lade…</p></main>;
+  if (needsSetup) return <><main className="app"><Setup store={store} /></main>{toastEl}</>;
+
+  const backupDue = Object.keys(days).length > 0 && (!lastBackup || Date.now() - lastBackup > BACKUP_DAYS * 864e5);
+  const dayView = <DayEntry store={store} date={date} setDate={setDate} />;
+  const other = (t: Tab) => {
+    switch (t) {
+      case 'tabelle': return <MonthTable store={store} month={month} setMonth={setMonth} openDay={openDay} />;
+      case 'woche': return <Weekdays store={store} month={month} setMonth={setMonth} />;
+      case 'einst': return <SettingsView store={store} month={month} />;
+      default: return <Overview store={store} month={month} setMonth={setMonth} />;
+    }
+  };
+
+  return (
+    <>
+      <main className={`app${wide ? ' wide' : ''}`}>
+        {needsInstallHint() && <InstallHint />}
+        {backupDue && (
+          <div className="banner">
+            <span>{lastBackup ? `Letztes Backup vor ${Math.floor((Date.now() - lastBackup) / 864e5)} Tagen.` : 'Noch kein Backup.'}</span>
+            <button type="button" className="btn small inv" onClick={store.exportFile}>Jetzt sichern</button>
+          </div>
+        )}
+        {wide ? (
+          <div className="cols">
+            <div>{dayView}</div>
+            <div>{other(tab === 'tag' ? 'uebersicht' : tab)}</div>
+          </div>
+        ) : tab === 'tag' ? dayView : other(tab)}
+      </main>
+      <nav className="tabs">
+        {TABS.filter((t) => !(wide && t.id === 'tag')).map((t) => (
+          <button type="button" key={t.id} className={tab === t.id || (wide && tab === 'tag' && t.id === 'uebersicht') ? 'on' : ''} onClick={() => { setTab(t.id); window.scrollTo(0, 0); }}>
+            {t.label}
+          </button>
+        ))}
+      </nav>
+      {toastEl}
+    </>
+  );
+}

@@ -1,0 +1,218 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Store } from '../App';
+import { ACTIVITY_KEYS, ACTIVITY_LABELS, CHECK_KEYS, CHECK_LABELS, type Day, NOTE_MAX, TICKET_KEYS, TICKET_LABELS, emptyDay, liveDay } from '../lib/model';
+import { WD_SHORT, addDays, dow, fmtDate, holidayName, isWorkday, monthOf } from '../lib/dates';
+import { type DayTarget, dayProv, dayTargets, estimateProv, tickets } from '../lib/calc';
+import { copyText } from '../lib/clip';
+import { dayShareText } from '../lib/share';
+import { Counter, fmtEur } from '../components';
+
+const SAVE_DELAY = 700;
+const hhmm = (t: number) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+const provToText = (p: number | null) => (p != null ? String(p).replace('.', ',') : '');
+
+export function DayEntry({ store, date, setDate }: { store: Store; date: string; setDate: (k: string) => void }) {
+  const { days, today } = store;
+  const s = store.settingsFor(monthOf(date));
+  const stored = liveDay(days[date]);
+  const [draft, setDraft] = useState<Day>(() => stored ?? emptyDay());
+  const [status, setStatus] = useState<string>(stored?.ts ? `gespeichert ${hhmm(stored.ts)}` : '');
+  const [provText, setProvText] = useState(provToText(stored?.prov ?? null));
+  const [confirmDel, setConfirmDel] = useState(false);
+  const timer = useRef<number | null>(null);
+  const pending = useRef<{ k: string; d: Day } | null>(null);
+  const saveRef = useRef(store.saveDay); saveRef.current = store.saveDay;
+
+  const flush = () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const p = pending.current;
+    pending.current = null;
+    if (p) {
+      saveRef.current(p.k, p.d).then(
+        () => setStatus(`gespeichert ${hhmm(Date.now())}`),
+        () => setStatus('Fehler beim Speichern!'),
+      );
+    }
+  };
+
+  // Tag wechseln: offene Änderung sofort speichern, dann laden
+  useEffect(() => {
+    const st = liveDay(days[date]);
+    setDraft(st ?? emptyDay());
+    setProvText(provToText(st?.prov ?? null));
+    setStatus(st?.ts ? `gespeichert ${hhmm(st.ts)}` : '');
+    setConfirmDel(false);
+    return flush;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
+
+  // Externe Änderung (Import, Rückgängig) übernehmen, wenn nichts offen ist
+  useEffect(() => {
+    const st = liveDay(days[date]);
+    if (pending.current) return;
+    if (st && st.ts > draft.ts) {
+      setDraft(st);
+      setProvText(provToText(st.prov));
+      setStatus(`gespeichert ${hhmm(st.ts)}`);
+    } else if (!st && draft.ts > 0) {
+      setDraft(emptyDay()); setProvText('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [days]);
+
+  // Beim Schließen/Wegwechseln der App sofort speichern
+  useEffect(() => {
+    const h = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', h);
+    window.addEventListener('pagehide', flush);
+    return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('pagehide', flush); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const update = (patch: Partial<Day>) => {
+    setDraft((cur) => {
+      const next = { ...cur, ...patch, ts: Date.now() };
+      pending.current = { k: date, d: next };
+      return next;
+    });
+    setStatus('…');
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, SAVE_DELAY);
+  };
+
+  const onProv = (v: string) => {
+    const clean = v.replace(/[^\d,.]/g, '');
+    setProvText(clean);
+    const n = Number(clean.replace(',', '.'));
+    update({ prov: clean === '' || !Number.isFinite(n) ? null : Math.max(0, n) });
+  };
+
+  const holiday = holidayName(date);
+  const est = estimateProv(draft, s.rates);
+  const exists = !!stored || !!pending.current;
+  const targets = draft.frei ? null : dayTargets(date, days, s);
+  const actual = (k: DayTarget['key']) => (k === 'prov' ? dayProv(draft, s.rates) : k === 'tickets' ? tickets(draft, s) : draft[k]);
+
+  return (
+    <div className="stack">
+      <div className="nav datenav">
+        <button type="button" className="navbtn" onClick={() => setDate(addDays(date, -1))} aria-label="Vortag">‹</button>
+        <label className="nav-label datelabel">
+          <span className="num">{WD_SHORT[dow(date)]} {fmtDate(date)}</span>
+          <small>{date === today ? 'heute' : holiday ?? (!isWorkday(date, s.sat) ? 'kein Arbeitstag' : ' ')}</small>
+          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Datum wählen" />
+        </label>
+        <button type="button" className="navbtn" onClick={() => setDate(addDays(date, 1))} aria-label="Folgetag">›</button>
+      </div>
+      <div className="row between">
+        <span className="status" aria-live="polite">{status}</span>
+        {date !== today && <button type="button" className="btn small" onClick={() => setDate(today)}>Heute</button>}
+        <button type="button" className={`btn small${draft.frei ? ' inv' : ''}`} onClick={() => update({ frei: !draft.frei })} aria-pressed={draft.frei}>
+          Freier Tag
+        </button>
+      </div>
+
+      {targets && (
+        <section className="card" aria-label="Tagesziel">
+          <div className="card-head"><h2>Tagesziel</h2><small className="muted">damit du im Soll bleibst</small></div>
+          <div className="targets">
+            {targets.map((t) => {
+              const v = actual(t.key);
+              const done = v >= t.target;
+              return (
+                <div key={t.key} className={`tchip${done ? ' done' : ''}`}>
+                  <span className="num">{Math.round(v)}<small>/{t.target}{t.key === 'prov' ? ' €' : ''}</small></span>
+                  <small>{done ? '✓ ' : ''}{t.label}</small>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {draft.frei ? (
+        <div className="card center">
+          <p className="big">Frei</p>
+          <p className="muted">Zählt nicht als Arbeitstag und nicht bei den Basics.</p>
+          <button type="button" className="btn" onClick={() => update({ frei: false })}>Doch gearbeitet</button>
+        </div>
+      ) : (
+        <>
+          <section className="card">
+            <div className="card-head"><h2>Tickets</h2><span className="num strong">{tickets(draft, s)}</span></div>
+            <div className="grid2">
+              {TICKET_KEYS.map((k) => (
+                <Counter key={k} label={TICKET_LABELS[k]} sub={k === 'kv' && !s.kvTicket ? '(kein Ticket)' : undefined} value={draft[k]} onChange={(v) => update({ [k]: v })} />
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <div className="card-head"><h2>Aktivität</h2><small className="muted">zählt nicht als Ticket</small></div>
+            <div className="grid2">
+              {ACTIVITY_KEYS.map((k) => (
+                <Counter key={k} label={ACTIVITY_LABELS[k]} value={draft[k]} onChange={(v) => update({ [k]: v })} />
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <label className="field">
+              <span>Provision laut Live-Report (€)</span>
+              <input type="text" inputMode="decimal" className="num" value={provText} placeholder={`leer = Schätzung ${fmtEur(est)}`} onChange={(e) => onProv(e.target.value)} />
+            </label>
+            <p className="muted small">{draft.prov === null ? `Schätzung: ${fmtEur(est)}` : `Report: ${fmtEur(draft.prov)} · Schätzung wäre ${fmtEur(est)}`}</p>
+          </section>
+          <section className="card">
+            <div className="card-head"><h2>Basics</h2><span className="num strong">{CHECK_KEYS.filter((c) => draft.checks[c]).length}/5</span></div>
+            <div className="toggles">
+              {CHECK_KEYS.map((c) => (
+                <button type="button" key={c} className={`toggle${draft.checks[c] ? ' on' : ''}`} aria-pressed={draft.checks[c]} onClick={() => update({ checks: { ...draft.checks, [c]: !draft.checks[c] } })}>
+                  <span className="tick">{draft.checks[c] ? '✓' : ''}</span>{CHECK_LABELS[c]}
+                </button>
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <h2>Energie</h2>
+            <div className="energy">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button type="button" key={n} className={`ebtn num${draft.energy === n ? ' on' : ''}`} aria-pressed={draft.energy === n} onClick={() => update({ energy: draft.energy === n ? 0 : n })}>{n}</button>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
+
+      <section className="card">
+        <label className="field">
+          <span>Notiz <small className="muted">{draft.note.length}/{NOTE_MAX}</small></span>
+          <textarea rows={3} maxLength={NOTE_MAX} value={draft.note} onChange={(e) => update({ note: e.target.value.slice(0, NOTE_MAX) })} />
+        </label>
+        <p className="muted small">Keine Kundendaten eintragen: keine Namen, Telefonnummern, Kundennummern oder Adressen.</p>
+      </section>
+
+      <div className="stack">
+        <button type="button" className="btn" onClick={async () => {
+          flush();
+          const merged = { ...days, [date]: { ...draft } };
+          store.toast((await copyText(dayShareText(date, merged, s, today))) ? 'Tagesstand kopiert' : 'Kopieren fehlgeschlagen');
+        }}>Tagesstand für Chat kopieren</button>
+        {exists && (confirmDel ? (
+          <div className="confirm">
+            <span>Tag {fmtDate(date)} wirklich löschen?</span>
+            <div className="row">
+              <button type="button" className="btn danger" onClick={async () => {
+                if (timer.current) clearTimeout(timer.current);
+                pending.current = null;
+                await store.deleteDay(date);
+                setDraft(emptyDay()); setProvText(''); setStatus('gelöscht'); setConfirmDel(false);
+              }}>Ja, löschen</button>
+              <button type="button" className="btn" onClick={() => setConfirmDel(false)}>Abbrechen</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn ghost" onClick={() => setConfirmDel(true)}>Tag löschen</button>
+        ))}
+      </div>
+    </div>
+  );
+}

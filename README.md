@@ -1,0 +1,128 @@
+# Shop-Tracker
+
+Persönlicher Verkaufs-Coach für den Mobilfunk-Shop: Tagesziel, Soll-Stand, Hochrechnung und Provision auf einen Blick.
+PWA (offline-fähig, iPhone-Homescreen), Vite + React + TypeScript.
+
+**Datenschutz by Design:** Alle Zahlen liegen nur in IndexedDB auf dem Gerät. Kein Konto, kein Server, kein Tracking.
+Niemand außer der Person selbst sieht die Daten, auch keine Shopleitung. Einzige Ausnahme ist der optionale Google-Sync in das *eigene* Sheet.
+Es werden keine Kundendaten gespeichert.
+
+## Funktionen
+
+- **Tageseintrag mit einer Hand:** Zähler für NEU, VVL, DSL, KV, Handy und Sonstige sowie Anrufe, Termine und VVL mit Zusatz. Dazu Provision laut Live-Report, 5 Basics, Energie und Notiz. Gespeichert wird automatisch.
+- **Tagesziel:** zeigt live, wie viele Tickets, NEU, VVL, DSL, KV und wie viel € heute nötig sind, damit du im Soll bleibst.
+- **Übersicht:** Provision mit Minimum und Ziel, Soll-Marke nach echten Arbeitstagen (Feiertage Niedersachsen, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
+- **Ziele pro Monat:** Mit dem ersten Eintrag in einem Monat werden dessen Ziele und Provisionssätze festgeschrieben. Spätere Änderungen verändern vergangene Monate nicht mehr.
+- **Tabelle, Wochentags-Auswertung, Chat-Export** („Tagesstand/Monat für Chat kopieren“, „Für KI-Coach kopieren“).
+- **Datensicherung:** JSON-Backup über das Share-Sheet, Import mit Merge nach Zeitstempel und Backup-Erinnerung nach 7 Tagen.
+
+## Für Kolleg:innen: einrichten in 2 Minuten
+
+1. App-Link in **Safari** öffnen → Teilen-Symbol → **„Zum Home-Bildschirm“**.
+2. Die App **nur über das Homescreen-Symbol** öffnen. Auf dem iPhone hat die installierte App einen eigenen Speicher,
+   Einträge im Safari-Tab landen nicht dort.
+3. Beim ersten Start entweder die eigene Zielvereinbarung eintragen oder eine **Team-Vorlage** einfügen.
+
+### Team-Vorlage
+
+Eine Person richtet die App ein und tippt dann auf **Mehr → Team-Vorlage → „Vorlage teilen“**. Es entsteht eine Nachricht mit App-Link,
+Kurzanleitung und einem Code (`ST1.…`). Die Nachricht geht z. B. in die WhatsApp-Gruppe. Kolleg:innen kopieren sie und fügen sie bei der Einrichtung ein.
+
+Der Code enthält nur Ziele, Provisionssätze und Regeln, **keine Verkaufszahlen**. Jede:r passt danach die eigenen Ziele an.
+
+> Provisionssätze und Zielvereinbarungen sind interne Firmeninformationen. Teile die Vorlage nur intern und trage sie nicht in öffentliche Repositories ein.
+> Die App enthält deshalb bewusst keine Firmenwerte im Code.
+
+## Lokal starten
+
+Voraussetzung: Node.js 20 oder neuer.
+
+```bash
+npm install
+npm run dev        # Entwicklungsserver: http://localhost:5173
+npm test           # Unit-Tests (Vitest)
+npm run build      # Produktions-Build nach dist/
+npm run preview    # Build lokal ansehen (inkl. Service Worker / Offline)
+```
+
+Zum Testen auf dem iPhone im WLAN: `npm run dev -- --host` und die angezeigte Netzwerk-Adresse öffnen.
+Offline-Betrieb und „Zum Home-Bildschirm“ funktionieren aber nur über HTTPS, also nach dem Deployment.
+
+## Deployment auf GitHub Pages
+
+1. Code in ein GitHub-Repository pushen (Branch `main`).
+2. Auf GitHub: **Settings → Pages → Build and deployment → Source: „GitHub Actions“**.
+3. Der Workflow `.github/workflows/deploy.yml` testet, baut und veröffentlicht bei jedem Push auf `main`.
+4. Die App liegt dann unter `https://<github-name>.github.io/<repo-name>/`.
+
+Die App nutzt relative Pfade (`base: './'`) und läuft damit unter jedem Unterpfad. Auf Vercel oder Cloudflare Pages funktioniert sie
+ebenfalls (Framework „Vite“).
+
+**Updates:** Nach einem Deployment die App einmal online öffnen, schließen und erneut öffnen.
+
+## Datensicherheit
+
+- Speicherung in IndexedDB; beim Start wird `navigator.storage.persist()` angefordert (Status unter „Mehr“).
+- iOS kann Website-Daten trotzdem löschen, etwa wenn Safari-Verlauf und Website-Daten gelöscht werden. Deshalb erinnert ein Banner an ein Backup, wenn das letzte älter als 7 Tage ist.
+- **Mehr → JSON-Backup teilen / speichern** öffnet das Share-Sheet („In Dateien sichern“, AirDrop, Mail).
+- **Import:** Datei oder eingefügter Text. Pro Tag gewinnt der neuere Zeitstempel `ts`. Gelöschte Tage bleiben als `{"del":true,"ts":…}`
+  erhalten und tauchen beim Import nicht wieder auf. Werte werden geprüft (Zahlen ≥ 0, gültiges Datum), unbekannte Felder ignoriert.
+- **Neues Handy:** Auf dem alten Gerät ein Backup machen und es beim ersten Start auf dem neuen Gerät unter „Neues Handy? → Backup wiederherstellen“ einspielen.
+
+### JSON-Format (Version 1)
+
+```json
+{"app":"shop-tracker","version":1,"exported":"2026-12-02T20:00:00.000Z",
+ "settings":{"goals":{"tickets":0,"neu":0,"vvl":0,"dsl":0,"kv":0,"provMin":0,"provMax":0},
+             "rates":{"neu":0,"vvl":0,"dsl":0,"kv":0,"handy":0,"sonst":0},
+             "kvTicket":true,"sat":true,"free":1,"vvlPlus":0,"bonus":0},
+ "months":{"2026-12":{"days":{"2026-12-02":{"ts":0,"neu":0,"vvl":0,"dsl":0,"kv":0,"handy":0,"sonst":0,
+   "anrufe":0,"termine":0,"vvlplus":0,"prov":null,
+   "checks":{"doku":false,"zeit":false,"kleid":false,"rein":false,"handyfrei":false},
+   "energy":0,"note":"","frei":false}},
+   "goals":{"tickets":0,"neu":0,"vvl":0,"dsl":0,"kv":0,"provMin":0,"provMax":0},
+   "rates":{"neu":0,"vvl":0,"dsl":0,"kv":0,"handy":0,"sonst":0}}}}
+```
+
+`settings.goals`/`rates` sind die Vorgabe für neue Monate, `months[…].goals`/`rates` die im Monat geltenden Werte.
+`vvlPlus` ist das VVL+-Ziel in Prozent und `bonus` die Basics-Prämie in €; 0 bedeutet jeweils kein Ziel bzw. keine Prämie.
+Dateien ohne diese Felder (ältere Exporte) werden weiterhin gelesen.
+
+## Rechenregeln
+
+- **Tickets** = NEU + VVL + DSL + KV + Handy + Sonstige (KV abschaltbar).
+- **Provision pro Tag** = Wert laut Live-Report, sonst Anzahl × Provisionssatz.
+- **Arbeitstage** = Mo–Sa (oder Mo–Fr), ohne Feiertage in Niedersachsen (Ostern wird berechnet), minus freie Tage.
+  Pro Kalenderwoche wird das Kontingent abgezogen; angebrochene Wochen am Monatsrand bekommen es anteilig, gerundet:
+  `round(frei × Mo–Sa-Tage der Teilwoche ÷ 6)`. Als „frei“ markierte Tage verbrauchen das Kontingent, zusätzliche freie Tage ziehen weitere Tage ab.
+  Beispiel Dezember 2026: 25 Arbeitstage Mo–Sa, minus 5 freie Tage = 20.
+- **Soll-Marke** = vergangene Arbeitstage (vor heute) ÷ geplante Arbeitstage.
+- **Tagesziel** = (Monatsziel − Stand vor diesem Tag) ÷ (heute + verbleibende geplante Arbeitstage), aufgerundet.
+- **Hochrechnung** (ab dem 3. Arbeitstag) = aktueller Stand + Ø pro vergangenem Arbeitstag × noch kommende Arbeitstage.
+- **VVL+-Quote** = VVL mit Zusatz ÷ VVL, mit einstellbarer Zielquote.
+- **Anrufe pro Tag nötig** = Anrufe pro KV × fehlende KV ÷ verbleibende Arbeitstage.
+- **7-Tage-KV-Fenster** = Termine der letzten 7 Tage × bisherige Erscheinungsquote (KV ÷ Termine, ab 5 Terminen).
+
+Die Logik liegt in `src/lib/` (`dates.ts`, `calc.ts`, `importExport.ts`, `template.ts`, `share.ts`), die Tests in `src/test/`.
+
+## Google-Sheet-Sync (optional)
+
+Schickt nach jeder Änderung den Tag als Zeile in ein **eigenes** Google Sheet. Upsert per Datum, ältere Stände werden ignoriert,
+gelöschte Tage werden aus dem Sheet entfernt.
+
+1. Neues Google Sheet anlegen → **Erweiterungen → Apps Script**.
+2. Den Inhalt von `apps-script/Code.gs` einfügen und speichern.
+3. **Bereitstellen → Neue Bereitstellung → Typ: Web-App**
+   - Ausführen als: **Ich**
+   - Zugriff: **Jeder** (nötig, weil die App ohne Google-Login sendet; die URL wirkt wie ein Passwort, also nicht weitergeben)
+4. Berechtigungen bestätigen und die **Web-App-URL** (`https://script.google.com/macros/s/…/exec`) kopieren.
+5. In der App: **Mehr → Google-Sheet-Sync** → URL einfügen → Speichern → **Alles senden**.
+
+Die App sendet als `text/plain` mit `no-cors` und kann die Antwort daher nicht lesen. Offline gemachte Änderungen werden vorgemerkt
+und gesendet, sobald das Gerät wieder online ist. Nach Änderungen am Script: **Bereitstellungen verwalten → Bearbeiten → Neue Version**.
+
+## Hinweis für den Einsatz im Team
+
+Die App ist ein persönliches Werkzeug: Die Daten bleiben bei der Person, der Arbeitgeber bekommt keinen Zugriff.
+Soll daraus später eine gemeinsame Auswertung werden (Team-Ranking, Shop-Dashboard), werden Leistungsdaten von Beschäftigten
+zentral verarbeitet. Dann sind Datenschutz (DSGVO/BDSG) und, falls vorhanden, der Betriebsrat (§ 87 Abs. 1 Nr. 6 BetrVG) einzubeziehen.

@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { buildExport, mergeCfgs, mergeDays, parseImport } from '../lib/importExport';
+import { type Day, defaultSettings, emptyDay } from '../lib/model';
+import { dayShareText } from '../lib/share';
+import { testSettings } from './fixtures';
+
+const sample = {
+  app: 'shop-tracker', version: 1, exported: '2026-12-02T20:00:00.000Z',
+  settings: { goals: { tickets: 150, neu: 15, vvl: 80, dsl: 8, kv: 20, provMin: 800, provMax: 1200 },
+    rates: { neu: 12, vvl: 2, dsl: 8, kv: 4, handy: 6, sonst: 1 }, kvTicket: true, sat: true, free: 1 },
+  months: { '2026-12': { days: { '2026-12-02': { ts: 0, neu: 0, vvl: 0, dsl: 0, kv: 0, handy: 0, sonst: 0,
+    anrufe: 0, termine: 0, vvlplus: 0, prov: null,
+    checks: { doku: false, zeit: false, kleid: false, rein: false, handyfrei: false },
+    energy: 0, note: '', frei: false } } } },
+};
+
+describe('Import', () => {
+  it('liest das ursprüngliche Format (v1 ohne Monatsziele)', () => {
+    const r = parseImport(JSON.stringify(sample));
+    expect(r.settings).toEqual({ ...sample.settings, vvlPlus: 0, bonus: 0 });
+    expect(r.days['2026-12-02']).toEqual(sample.months['2026-12'].days['2026-12-02']);
+    expect(r.cfgs).toEqual({});
+    expect(r.skipped).toEqual([]);
+  });
+  it('Export → Import ist verlustfrei (Roundtrip inkl. Monatszielen und Löschmarkern)', () => {
+    const r = parseImport(JSON.stringify(sample));
+    const cfgs = { '2026-11': { goals: { ...r.settings!.goals, tickets: 99 }, rates: r.settings!.rates } };
+    const out = buildExport(r.settings!, { ...r.days, '2026-12-03': { del: true, ts: 9 } }, cfgs, new Date('2026-12-02T20:00:00Z'));
+    expect(Object.keys(out)).toEqual(['app', 'version', 'exported', 'settings', 'months']);
+    expect(Object.keys(out.months)).toEqual(['2026-11', '2026-12']);
+    expect(out.months['2026-12'].days['2026-12-02']).toEqual(sample.months['2026-12'].days['2026-12-02']);
+    const back = parseImport(JSON.stringify(out));
+    expect(back.days['2026-12-03']).toEqual({ del: true, ts: 9 });
+    expect(back.cfgs).toEqual(cfgs);
+    expect(back.settings).toEqual(r.settings);
+  });
+  it('validiert: negative/kaputte Zahlen → 0, unbekannte Felder weg, falsche Daten übersprungen', () => {
+    const bad = structuredClone(sample) as any;
+    bad.settings.goals.tickets = -5;
+    bad.settings.extra = 1;
+    bad.months['2026-12'].days['2026-12-02'] = { ts: 3, neu: -1, vvl: '4', dsl: 'x', kv: 2.6, prov: -3, energy: 9, note: 'a'.repeat(2000), checks: { doku: true, foo: true }, kundenname: 'Max' };
+    bad.months['2026-12'].days['2026-13-01'] = { ts: 1 };
+    bad.months['2026-12'].days['2026-11-30'] = { ts: 1 };
+    bad.months['banane'] = { days: {} };
+    const r = parseImport(bad);
+    const d = r.days['2026-12-02'] as Day;
+    expect(r.settings!.goals.tickets).toBe(0);
+    expect(r.settings).not.toHaveProperty('extra');
+    expect(d).toMatchObject({ neu: 0, vvl: 4, dsl: 0, kv: 3, prov: null, energy: 5 });
+    expect(d.note.length).toBe(1000);
+    expect(d.checks).toEqual({ doku: true, zeit: false, kleid: false, rein: false, handyfrei: false });
+    expect(d).not.toHaveProperty('kundenname');
+    expect(r.skipped.sort()).toEqual(['2026-11-30', '2026-13-01', 'banane']);
+  });
+  it('lehnt fremde Dateien ab', () => {
+    expect(() => parseImport('{"app":"x","months":{}}')).toThrow();
+    expect(() => parseImport('nope')).toThrow('Kein gültiges JSON.');
+  });
+});
+
+describe('Merge', () => {
+  const a: Day = { ...emptyDay(), ts: 100, vvl: 3 };
+  const b: Day = { ...emptyDay(), ts: 200, vvl: 7 };
+  it('neuerer ts gewinnt in beide Richtungen', () => {
+    expect(mergeDays({ x: a }, { x: b }).merged.x).toBe(b);
+    expect(mergeDays({ x: b }, { x: a }).merged.x).toBe(b);
+    expect(mergeDays({ x: b }, { x: a }).changed).toEqual([]);
+  });
+  it('Gleichstand behält lokal', () => expect(mergeDays({ x: a }, { x: { ...a, vvl: 99 } }).merged.x).toBe(a));
+  it('gelöschte Tage tauchen nicht wieder auf', () => {
+    const del = { del: true as const, ts: 300 };
+    expect(mergeDays({ x: del }, { x: b }).merged.x).toBe(del);
+    expect(mergeDays({ x: b }, { x: del }).merged.x).toBe(del);
+    expect(mergeDays({}, { x: del }).merged.x).toBe(del);
+  });
+  it('Monatsziele: ergänzen oder überschreiben', () => {
+    const s = testSettings();
+    const mine = { '2026-12': { goals: s.goals, rates: s.rates } };
+    const theirs = { '2026-12': { goals: { ...s.goals, kv: 1 }, rates: s.rates }, '2026-11': { goals: s.goals, rates: s.rates } };
+    expect(mergeCfgs(mine, theirs, false)['2026-12'].goals.kv).toBe(20);
+    expect(Object.keys(mergeCfgs(mine, theirs, false)).sort()).toEqual(['2026-11', '2026-12']);
+    expect(mergeCfgs(mine, theirs, true)['2026-12'].goals.kv).toBe(1);
+  });
+});
+
+describe('Chat-Text', () => {
+  it('Tagesstand im gewünschten Format', () => {
+    const d: Day = { ...emptyDay(), ts: 1, neu: 1, vvl: 5, kv: 2, handy: 1, vvlplus: 2, anrufe: 10, termine: 3, prov: 37, energy: 4,
+      checks: { doku: true, zeit: true, kleid: false, rein: true, handyfrei: true }, note: 'gut' };
+    const t = dayShareText('2026-12-02', { '2026-12-02': d }, defaultSettings(), '2026-12-02');
+    expect(t.split('\n')[0]).toBe('Mi 02.12.2026: NEU 1 · VVL 5 · DSL 0 · KV 2 · Handy 1 · Sonst. 0 → 9 Tickets · VVL mit Zusatz 2 · Anrufe 10, Termine 3 · Provision 37 € · Basics: ✓ Doku, ✓ Pünktlich, ✗ Kleidung/Schild, ✓ Reinigung, ✓ Kein Privathandy · Energie 4/5 · Notiz: gut');
+    expect(t.split('\n')[1]).toMatch(/^Monat Dezember 2026/);
+    const withGoals = dayShareText('2026-12-02', { '2026-12-02': d }, testSettings(), '2026-12-02').split('\n')[1];
+    expect(withGoals).toContain('Provision 37 € (Min 800 / Ziel 1200)');
+    expect(withGoals).toContain('NEU 1/15');
+  });
+});
