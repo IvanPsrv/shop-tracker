@@ -1,38 +1,50 @@
 import type { Store } from '../App';
-import { addMonths, dow, fmtMonth, holidayName, isWorkday, monthKeys, parseKey, WD_SHORT } from '../lib/dates';
+import { addMonths, dow, fmtMonth, fmtRange, holidayName, isWorkday, parseKey, periodKeys, WD_SHORT } from '../lib/dates';
 import { checkCount, dayProv, monthStats, tickets } from '../lib/calc';
-import { liveDay } from '../lib/model';
+import { VVL_ID, count, hasCat, liveDay } from '../lib/model';
 import { MonthNav, fmtEur } from '../components';
 
 export function MonthTable({ store, month, setMonth, openDay }: { store: Store; month: string; setMonth: (m: string) => void; openDay: (k: string) => void }) {
   const { days, today } = store;
   const s = store.settingsFor(month);
   const m = monthStats(month, days, s, today);
+  const plus = hasCat(s, VVL_ID);
+  const nb = s.basics.length;
+  const cols = 2 + s.cats.length + (plus ? 1 : 0) + 1 + (nb ? 1 : 0);
+  const cross = s.periodStart > 1;
   return (
     <div className="stack">
-      <MonthNav label={fmtMonth(month)} onPrev={() => setMonth(addMonths(month, -1))} onNext={() => setMonth(addMonths(month, 1))} />
+      <MonthNav label={fmtMonth(month)} sub={fmtRange(month, s.periodStart)} onPrev={() => setMonth(addMonths(month, -1))} onNext={() => setMonth(addMonths(month, 1))} />
       <div className="tablewrap">
         <table className="tbl num">
           <thead>
-            <tr><th>Tag</th><th>Tick.</th><th>NEU</th><th>VVL</th><th>DSL</th><th>KV</th><th>Handy</th><th>VVL+</th><th>Anr.</th><th>€</th><th>Basics</th></tr>
+            <tr>
+              <th>Tag</th><th>Tick.</th>
+              {s.cats.map((c) => <th key={c.id}>{c.label}</th>)}
+              {plus && <th>VVL+</th>}<th>Anr.</th><th>€</th>{nb > 0 && <th>Basics</th>}
+            </tr>
           </thead>
           <tbody>
-            {monthKeys(month).map((k) => {
+            {periodKeys(month, s.periodStart).map((k) => {
               const d = liveDay(days[k]);
-              const off = !isWorkday(k, s.sat);
+              const off = !isWorkday(k, s.sat, s.state);
+              const hol = holidayName(k, s.state);
+              const { d: dd, m: mm } = parseKey(k);
               return (
-                <tr key={k} className={`${off ? 'off' : ''}${k === today ? ' today' : ''}`} onClick={() => openDay(k)} title={holidayName(k)}>
-                  <td>{WD_SHORT[dow(k)]} {parseKey(k).d}.</td>
+                <tr key={k} className={`${off ? 'off' : ''}${k === today ? ' today' : ''}`} onClick={() => openDay(k)} title={hol}>
+                  <td>{WD_SHORT[dow(k)]} {dd}.{cross ? `${mm}.` : ''}</td>
                   {d && !d.frei ? (
                     <>
-                      <td><b>{tickets(d, s)}</b></td><td>{d.neu}</td><td>{d.vvl}</td><td>{d.dsl}</td><td>{d.kv}</td><td>{d.handy}</td><td>{d.vvlplus}</td><td>{d.anrufe}</td>
-                      <td>{Math.round(dayProv(d, s.rates))}{d.prov === null ? '*' : ''}</td>
-                      <td>{checkCount(d)}/5</td>
+                      <td><b>{tickets(d, s)}</b></td>
+                      {s.cats.map((c) => <td key={c.id}>{count(d, c.id)}</td>)}
+                      {plus && <td>{d.vvlplus}</td>}<td>{d.anrufe}</td>
+                      <td>{Math.round(dayProv(d, s))}{d.prov === null ? '*' : ''}</td>
+                      {nb > 0 && <td>{checkCount(d, s)}/{nb}</td>}
                     </>
                   ) : d?.frei ? (
-                    <td colSpan={10} className="muted">frei</td>
+                    <td colSpan={cols} className="muted">frei</td>
                   ) : (
-                    <td colSpan={10} className="muted">{holidayName(k) ?? ''}</td>
+                    <td colSpan={cols} className="muted">{hol ?? ''}</td>
                   )}
                 </tr>
               );
@@ -40,8 +52,10 @@ export function MonthTable({ store, month, setMonth, openDay }: { store: Store; 
           </tbody>
           <tfoot>
             <tr>
-              <td>Σ</td><td><b>{m.sums.tickets}</b></td><td>{m.sums.neu}</td><td>{m.sums.vvl}</td><td>{m.sums.dsl}</td><td>{m.sums.kv}</td><td>{m.sums.handy}</td><td>{m.sums.vvlplus}</td><td>{m.sums.anrufe}</td>
-              <td>{Math.round(m.prov)}</td><td>{m.basics.allFive}/{m.basics.counted}</td>
+              <td>Σ</td><td><b>{m.sums.tickets}</b></td>
+              {s.cats.map((c) => <td key={c.id}>{m.sums.cnt[c.id] ?? 0}</td>)}
+              {plus && <td>{m.sums.vvlplus}</td>}<td>{m.sums.anrufe}</td>
+              <td>{Math.round(m.prov)}</td>{nb > 0 && <td>{m.basics.allDone}/{m.basics.counted}</td>}
             </tr>
           </tfoot>
         </table>

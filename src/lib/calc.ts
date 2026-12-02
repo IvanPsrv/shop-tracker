@@ -1,47 +1,43 @@
-import { CHECK_KEYS, type Day, type DayMap, type Rates, type Settings, TICKET_KEYS, liveDay } from './model';
-import { type MonthPlan, addDays, dow, isWorkday, monthKeys, monthOf, monthPlan } from './dates';
+import { type Day, type DayMap, KV_ID, type Settings, VVL_ID, count, goal, hasCat, liveDay } from './model';
+import { type MonthPlan, addDays, dow, isWorkday, periodKeys, periodOf, monthPlan } from './dates';
 
-export const tickets = (d: Day, s: Pick<Settings, 'kvTicket'>) =>
-  d.neu + d.vvl + d.dsl + d.handy + d.sonst + (s.kvTicket ? d.kv : 0);
+export const tickets = (d: Day, s: Pick<Settings, 'cats'>) => s.cats.reduce((n, c) => n + (c.ticket ? count(d, c.id) : 0), 0);
 
 /** Schätzung: Anzahl × Provisionssatz */
-export const estimateProv = (d: Day, r: Rates) => TICKET_KEYS.reduce((s, k) => s + d[k] * (r[k] ?? 0), 0);
+export const estimateProv = (d: Day, s: Pick<Settings, 'cats' | 'rates'>) => s.cats.reduce((n, c) => n + count(d, c.id) * (s.rates[c.id] ?? 0), 0);
 
 /** Report-Wert, sonst Schätzung */
-export const dayProv = (d: Day, r: Rates) => (d.prov !== null && d.prov !== undefined ? d.prov : estimateProv(d, r));
+export const dayProv = (d: Day, s: Pick<Settings, 'cats' | 'rates'>) => (d.prov !== null && d.prov !== undefined ? d.prov : estimateProv(d, s));
 
-export const allChecks = (d: Day) => CHECK_KEYS.every((k) => d.checks[k]);
-export const checkCount = (d: Day) => CHECK_KEYS.filter((k) => d.checks[k]).length;
+export const allChecks = (d: Day, s: Pick<Settings, 'basics'>) => s.basics.every((b) => d.checks[b.id]);
+export const checkCount = (d: Day, s: Pick<Settings, 'basics'>) => s.basics.filter((b) => d.checks[b.id]).length;
 
 export const pct = (a: number, b: number) => (b > 0 ? a / b : null);
 const ceil1 = (n: number) => Math.ceil(n * 10 - 1e-9) / 10;
 
-const SUM_FIELDS = ['neu', 'vvl', 'dsl', 'kv', 'handy', 'sonst', 'anrufe', 'termine', 'vvlplus'] as const;
-export type Sums = Record<(typeof SUM_FIELDS)[number] | 'tickets' | 'prov', number>;
+export interface Sums { cnt: Record<string, number>; anrufe: number; termine: number; vvlplus: number; tickets: number; prov: number }
 
 export function sumDays(keys: string[], days: DayMap, s: Settings): Sums {
-  const out: Sums = { neu: 0, vvl: 0, dsl: 0, kv: 0, handy: 0, sonst: 0, anrufe: 0, termine: 0, vvlplus: 0, tickets: 0, prov: 0 };
+  const out: Sums = { cnt: Object.fromEntries(s.cats.map((c) => [c.id, 0])), anrufe: 0, termine: 0, vvlplus: 0, tickets: 0, prov: 0 };
   for (const k of keys) {
     const d = liveDay(days[k]);
     if (!d) continue;
-    for (const f of SUM_FIELDS) out[f] += d[f];
+    for (const c of s.cats) out.cnt[c.id] += count(d, c.id);
+    out.anrufe += d.anrufe; out.termine += d.termine; out.vvlplus += d.vvlplus;
     out.tickets += tickets(d, s);
-    out.prov += dayProv(d, s.rates);
+    out.prov += dayProv(d, s);
   }
   return out;
 }
+const sumOf = (x: Sums, key: string) => (key === 'tickets' ? x.tickets : x.cnt[key] ?? 0);
 
-export type GoalKey = 'tickets' | 'neu' | 'vvl' | 'dsl' | 'kv';
-export const GOAL_DEFS: { key: GoalKey; label: string }[] = [
-  { key: 'tickets', label: 'Tickets' },
-  { key: 'neu', label: 'NEU' },
-  { key: 'vvl', label: 'VVL' },
-  { key: 'dsl', label: 'DSL' },
-  { key: 'kv', label: 'KV' },
-];
+/** Zielzeilen: Tickets gesamt + jede Kategorie mit Ziel > 0 */
+export function goalDefs(s: Settings): { key: string; label: string }[] {
+  return [{ key: 'tickets', label: 'Tickets' }, ...s.cats.map((c) => ({ key: c.id, label: c.label }))].filter((d) => goal(s.goals, d.key) > 0);
+}
 
 export interface GoalRow {
-  key: GoalKey;
+  key: string;
   label: string;
   ist: number;
   ziel: number;
@@ -70,22 +66,19 @@ export interface MonthStats {
   vvlPlusTarget: number | null;
   vvlPlusBehind: boolean;
   chain: { anrufe: number; termine: number; kv: number; showRate: number | null; callsPerKv: number | null; kvMissing: number; callsPerDayNeeded: number | null };
-  basics: { counted: number; allFive: number; doku: number; perCheck: Record<string, number> };
+  basics: { counted: number; allDone: number; perCheck: Record<string, number> };
   entries: number;
 }
 
-export function freiSet(days: DayMap, ym?: string) {
+export function freiSet(days: DayMap, keys: string[]) {
   const s = new Set<string>();
-  for (const [k, r] of Object.entries(days)) {
-    const d = liveDay(r);
-    if (d?.frei && (!ym || monthOf(k) === ym)) s.add(k);
-  }
+  for (const k of keys) if (liveDay(days[k])?.frei) s.add(k);
   return s;
 }
 
 /** Ist `date` ein Arbeitstag, für den in seiner Woche noch geplante Kapazität frei ist? */
-function hasSlot(plan: MonthPlan, date: string, sat: boolean, frei: Set<string>) {
-  if (!isWorkday(date, sat) || frei.has(date)) return false;
+function hasSlot(plan: MonthPlan, date: string, s: Settings, frei: Set<string>) {
+  if (!isWorkday(date, s.sat, s.state) || frei.has(date)) return false;
   const w = plan.weeks.find((x) => x.keys.includes(date));
   return !!w && w.planned - w.elapsed > 0;
 }
@@ -94,39 +87,38 @@ function hasSlot(plan: MonthPlan, date: string, sat: boolean, frei: Set<string>)
 export const FORECAST_MIN_DAYS = 3;
 
 export function monthStats(ym: string, days: DayMap, s: Settings, today: string): MonthStats {
-  const frei = freiSet(days, ym);
-  const plan = monthPlan(ym, { sat: s.sat, free: s.free }, frei, today);
-  const keys = monthKeys(ym);
+  const keys = periodKeys(ym, s.periodStart);
+  const frei = freiSet(days, keys);
+  const plan = monthPlan(ym, s, frei, today);
   const sums = sumDays(keys, days, s);
   const before = sumDays(keys.filter((k) => k < today), days, s);
 
   let provEstimatedDays = 0, entries = 0;
-  const basics = { counted: 0, allFive: 0, doku: 0, perCheck: Object.fromEntries(CHECK_KEYS.map((k) => [k, 0])) as Record<string, number> };
+  const basics = { counted: 0, allDone: 0, perCheck: Object.fromEntries(s.basics.map((b) => [b.id, 0])) as Record<string, number> };
   for (const k of keys) {
     const d = liveDay(days[k]);
     if (!d) continue;
     entries++;
-    if (d.prov === null && estimateProv(d, s.rates) > 0) provEstimatedDays++;
+    if (d.prov === null && estimateProv(d, s) > 0) provEstimatedDays++;
     if (!d.frei) {
       basics.counted++;
-      if (allChecks(d)) basics.allFive++;
-      if (d.checks.doku) basics.doku++;
-      for (const c of CHECK_KEYS) if (d.checks[c]) basics.perCheck[c]++;
+      if (allChecks(d, s)) basics.allDone++;
+      for (const b of s.basics) if (d.checks[b.id]) basics.perCheck[b.id]++;
     }
   }
 
   const f = plan.fraction;
   const rem = plan.remaining;
-  const isCurrent = monthOf(today) === ym;
+  const isCurrent = periodOf(today, s.periodStart) === ym;
   // Hochrechnung: aktueller Stand + Ø pro vergangenem Arbeitstag × noch kommende Arbeitstage (ab morgen)
   const canForecast = isCurrent && plan.elapsed >= FORECAST_MIN_DAYS;
-  const futureDays = Math.max(0, rem - (isCurrent && hasSlot(plan, today, s.sat, frei) ? 1 : 0));
+  const futureDays = Math.max(0, rem - (isCurrent && hasSlot(plan, today, s, frei) ? 1 : 0));
   const forecast = (total: number, past: number) => (canForecast ? total + (past / plan.elapsed) * futureDays : null);
 
-  const g = s.goals;
-  const goals: GoalRow[] = GOAL_DEFS.filter((d) => g[d.key] > 0).map(({ key, label }) => {
-    const ist = sums[key];
-    const ziel = g[key];
+  const g = { ...s.goals, provMin: goal(s.goals, 'provMin'), provMax: goal(s.goals, 'provMax') };
+  const goals: GoalRow[] = goalDefs(s).map(({ key, label }) => {
+    const ist = sumOf(sums, key);
+    const ziel = goal(g, key);
     const rest = Math.max(0, ziel - ist);
     return {
       key, label, ist, ziel,
@@ -134,7 +126,7 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
       behind: f > 0 && ist < ziel * f,
       rest,
       perDay: rem > 0 ? ceil1(rest / rem) : null,
-      forecast: forecast(ist, before[key]),
+      forecast: forecast(ist, sumOf(before, key)),
     };
   });
 
@@ -146,10 +138,11 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
   else if (g.provMax > 0 && prov < g.provMax) provHint = `${g.provMin > 0 ? 'Minimum erreicht · ' : ''}noch ${Math.ceil(g.provMax - prov)} € bis Ziel${perDay(g.provMax - prov)}`;
   else if (g.provMin > 0 || g.provMax > 0) provHint = 'Ziel erreicht ✓';
 
-  const vvlPlusQuote = pct(sums.vvlplus, sums.vvl);
-  const vvlPlusTarget = s.vvlPlus > 0 ? s.vvlPlus / 100 : null;
-  const callsPerKv = sums.kv > 0 ? sums.anrufe / sums.kv : null;
-  const kvMissing = Math.max(0, g.kv - sums.kv);
+  const vvl = sums.cnt[VVL_ID] ?? 0, kv = sums.cnt[KV_ID] ?? 0;
+  const vvlPlusQuote = hasCat(s, VVL_ID) ? pct(sums.vvlplus, vvl) : null;
+  const vvlPlusTarget = hasCat(s, VVL_ID) && s.vvlPlus > 0 ? s.vvlPlus / 100 : null;
+  const callsPerKv = kv > 0 ? sums.anrufe / kv : null;
+  const kvMissing = Math.max(0, goal(g, KV_ID) - kv);
   return {
     ym, plan, sums, prov, provEstimatedDays, provSoll,
     provBehind: f > 0 && g.provMin > 0 && prov < provSoll,
@@ -161,8 +154,8 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
     vvlPlusTarget,
     vvlPlusBehind: vvlPlusTarget !== null && vvlPlusQuote !== null && vvlPlusQuote < vvlPlusTarget - 1e-9,
     chain: {
-      anrufe: sums.anrufe, termine: sums.termine, kv: sums.kv,
-      showRate: pct(sums.kv, sums.termine),
+      anrufe: sums.anrufe, termine: sums.termine, kv,
+      showRate: pct(kv, sums.termine),
       callsPerKv,
       kvMissing,
       callsPerDayNeeded: callsPerKv !== null && rem > 0 && kvMissing > 0 ? Math.ceil((callsPerKv * kvMissing) / rem) : null,
@@ -172,24 +165,26 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
   };
 }
 
-export interface DayTarget { key: GoalKey | 'prov'; label: string; target: number }
+export interface DayTarget { key: string; label: string; target: number }
 
 /**
  * Tagesziel: Was muss an `date` passieren, damit der Rest des Monats gleichmäßig auf
  * diesen Tag und die übrigen geplanten Arbeitstage verteilt ist? Basis: Stand vor diesem Tag.
  */
 export function dayTargets(date: string, days: DayMap, s: Settings): DayTarget[] | null {
-  if (!isWorkday(date, s.sat) || liveDay(days[date])?.frei) return null;
-  const ym = monthOf(date);
-  const frei = freiSet(days, ym);
-  const plan = monthPlan(ym, { sat: s.sat, free: s.free }, frei, date);
-  const divisor = plan.remaining + (hasSlot(plan, date, s.sat, frei) ? 0 : 1);
-  const before = sumDays(monthKeys(ym).filter((k) => k < date), days, s);
+  if (!isWorkday(date, s.sat, s.state) || liveDay(days[date])?.frei) return null;
+  const ym = periodOf(date, s.periodStart);
+  const keys = periodKeys(ym, s.periodStart);
+  const frei = freiSet(days, keys);
+  const plan = monthPlan(ym, s, frei, date);
+  const divisor = plan.remaining + (hasSlot(plan, date, s, frei) ? 0 : 1);
+  const before = sumDays(keys.filter((k) => k < date), days, s);
   const g = s.goals;
-  const out: DayTarget[] = GOAL_DEFS.filter((d) => g[d.key] > 0).map(({ key, label }) => ({
-    key, label, target: Math.ceil(Math.max(0, g[key] - before[key]) / divisor),
+  const out: DayTarget[] = goalDefs(s).map(({ key, label }) => ({
+    key, label, target: Math.ceil(Math.max(0, goal(g, key) - sumOf(before, key)) / divisor),
   }));
-  const threshold = g.provMin > 0 && before.prov < g.provMin ? g.provMin : g.provMax > 0 && before.prov < g.provMax ? g.provMax : 0;
+  const min = goal(g, 'provMin'), max = goal(g, 'provMax');
+  const threshold = min > 0 && before.prov < min ? min : max > 0 && before.prov < max ? max : 0;
   if (threshold > 0) out.push({ key: 'prov', label: 'Provision', target: Math.ceil((threshold - before.prov) / divisor) });
   return out.length ? out : null;
 }
@@ -201,7 +196,7 @@ export function kvPipeline(days: DayMap, today: string) {
   let kv = 0, termine = 0;
   for (const r of Object.values(days)) {
     const d = liveDay(r);
-    if (d) { kv += d.kv; termine += d.termine; }
+    if (d) { kv += count(d, KV_ID); termine += d.termine; }
   }
   const rate = termine >= 5 ? Math.min(1, kv / termine) : null;
   return { termine7, rate, expected: rate !== null ? Math.round(termine7 * rate) : null };
@@ -216,7 +211,7 @@ export function weekdayAverages(days: DayMap, sFor: (k: string) => Settings, fil
     if (!d || d.frei || (filter && !filter(k))) continue;
     const s = sFor(k);
     const a = acc[dow(k)];
-    a.n++; a.t += tickets(d, s); a.p += dayProv(d, s.rates); a.vvl += d.vvl; a.plus += d.vvlplus;
+    a.n++; a.t += tickets(d, s); a.p += dayProv(d, s); a.vvl += count(d, VVL_ID); a.plus += d.vvlplus;
   }
   return [1, 2, 3, 4, 5, 6, 0].map((w) => {
     const a = acc[w];

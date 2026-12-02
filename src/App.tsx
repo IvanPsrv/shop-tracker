@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type Day, type DayMap, type DayRecord, type MonthCfg, type MonthCfgs, type Settings, defaultSettings, forMonth, isDeleted } from './lib/model';
 import { getMeta, loadDays, putDay, putDays, requestPersist, setMeta } from './lib/db';
-import { monthOf, todayKey } from './lib/dates';
-import { buildExport, mergeCfgs, mergeDays, parseImport, sanitizeCfgs, sanitizeSettings } from './lib/importExport';
+import { periodOf, todayKey } from './lib/dates';
+import { buildExport, isLegacyDay, isLegacySettings, mergeCfgs, mergeDays, parseImport, sanitizeCfgs, sanitizeDay, sanitizeSettings } from './lib/importExport';
 import { pushRows, syncRow } from './lib/sync';
 import { shareOrDownload } from './lib/clip';
 import { needsInstallHint } from './lib/platform';
@@ -31,6 +31,8 @@ export interface Store {
   settings: Settings;
   /** Einstellungen mit den Zielen/Sätzen, die im Monat gelten */
   settingsFor: (ym: string) => Settings;
+  /** Abrechnungszeitraum (Monat) eines Tages */
+  period: (k: string) => string;
   days: DayMap;
   today: string;
   saveDay: (k: string, d: Day) => Promise<void>;
@@ -78,7 +80,7 @@ export function App() {
   const [today, setToday] = useState(todayKey());
   const [tab, setTab] = useState<Tab>('tag');
   const [date, setDate] = useState(today);
-  const [month, setMonth] = useState(monthOf(today));
+  const [month, setMonth] = useState(periodOf(today));
   const [toastState, setToastState] = useState<{ id: number; msg: string; action?: ToastAction } | null>(null);
   const wide = useWide();
   const daysRef = useRef(days); daysRef.current = days;
@@ -98,8 +100,20 @@ export function App() {
         const [d, s, c, lb, url] = await Promise.all([
           loadDays(), getMeta<unknown>('settings'), getMeta<unknown>('monthCfgs'), getMeta<number>('lastBackup'), getMeta<string>('syncUrl'),
         ]);
-        setDays(d);
-        if (s) setSettings(sanitizeSettings(s)); else setNeedsSetup(true);
+        // Umwandlung älterer Stände (feste Kategorien) ins aktuelle Format – Zeitstempel bleiben unverändert.
+        const migrated: DayMap = {};
+        for (const [k, r] of Object.entries(d)) if (isLegacyDay(r)) { const x = sanitizeDay(r); if (x) migrated[k] = x; }
+        if (Object.keys(migrated).length) await putDays(migrated);
+        const all = { ...d, ...migrated };
+        daysRef.current = all;
+        setDays(all);
+        if (s) {
+          const clean = sanitizeSettings(s);
+          if (isLegacySettings(s)) await setMeta('settings', clean);
+          settingsRef.current = clean;
+          setSettings(clean);
+          setMonth(periodOf(todayKey(), clean.periodStart));
+        } else setNeedsSetup(true);
         setCfgs(sanitizeCfgs(c));
         setLastBackup(lb ?? null);
         setSyncUrlState(url ?? '');
@@ -121,7 +135,7 @@ export function App() {
     const pending = (await getMeta<string[]>('syncPending')) ?? [];
     if (!pending.length) return;
     try {
-      await pushRows(url, pending.map((k) => syncRow(k, daysRef.current, forMonth(settingsRef.current, cfgsRef.current, monthOf(k)))));
+      await pushRows(url, pending.map((k) => syncRow(k, daysRef.current, forMonth(settingsRef.current, cfgsRef.current, periodOf(k, settingsRef.current.periodStart)))));
       const now = (await getMeta<string[]>('syncPending')) ?? [];
       await setMeta('syncPending', now.filter((k) => !pending.includes(k)));
       setSyncState(`Sync ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`);
@@ -147,6 +161,7 @@ export function App() {
     await setMeta('monthCfgs', next);
   }, []);
   const saveSettings = useCallback(async (s: Settings) => {
+    if (s.periodStart !== settingsRef.current.periodStart) setMonth(periodOf(todayKey(), s.periodStart));
     settingsRef.current = s;
     setSettings(s);
     await setMeta('settings', s);
@@ -154,15 +169,15 @@ export function App() {
   /** Ziele eines Monats ändern; ab dem aktuellen Monat werden sie auch Vorgabe für alle folgenden. */
   const saveMonthCfg = useCallback(async (ym: string, cfg: MonthCfg) => {
     await persistCfgs({ ...cfgsRef.current, [ym]: cfg });
-    if (ym >= monthOf(todayKey())) await saveSettings({ ...settingsRef.current, goals: cfg.goals, rates: cfg.rates });
+    if (ym >= periodOf(todayKey(), settingsRef.current.periodStart)) await saveSettings({ ...settingsRef.current, goals: cfg.goals, rates: cfg.rates });
   }, [persistCfgs, saveSettings]);
   const applyTemplate = useCallback(async (s: Settings) => {
     await saveSettings(s);
-    await saveMonthCfg(monthOf(todayKey()), { goals: s.goals, rates: s.rates });
+    await saveMonthCfg(periodOf(todayKey(), s.periodStart), { goals: s.goals, rates: s.rates });
   }, [saveSettings, saveMonthCfg]);
 
   const writeDay = useCallback(async (k: string, rec: DayRecord) => {
-    const ym = monthOf(k);
+    const ym = periodOf(k, settingsRef.current.periodStart);
     // Erster Eintrag im Monat: Ziele/Sätze für diesen Monat festschreiben, damit spätere Änderungen ihn nicht verändern.
     if (!isDeleted(rec) && !cfgsRef.current[ym]) {
       const s = settingsRef.current;
@@ -180,6 +195,7 @@ export function App() {
   const store: Store = {
     settings, days, today, lastBackup, persisted, syncUrl, syncState, toast,
     settingsFor: (ym) => forMonth(settings, cfgs, ym),
+    period: (k) => periodOf(k, settings.periodStart),
     saveDay: (k, d) => writeDay(k, { ...d, ts: Date.now() }),
     deleteDay: async (k) => {
       const prev = daysRef.current[k];

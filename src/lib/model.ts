@@ -1,33 +1,66 @@
-export const CHECK_KEYS = ['doku', 'zeit', 'kleid', 'rein', 'handyfrei'] as const;
-export type CheckKey = (typeof CHECK_KEYS)[number];
-export const CHECK_LABELS: Record<CheckKey, string> = {
-  doku: 'Doku',
-  zeit: 'Pünktlich',
-  kleid: 'Kleidung/Schild',
-  rein: 'Reinigung',
-  handyfrei: 'Kein Privathandy',
-};
+import type { StateCode } from './dates';
 
-export const TICKET_KEYS = ['neu', 'vvl', 'dsl', 'kv', 'handy', 'sonst'] as const;
-export type TicketKey = (typeof TICKET_KEYS)[number];
-export const TICKET_LABELS: Record<TicketKey, string> = {
-  neu: 'NEU', vvl: 'VVL', dsl: 'DSL', kv: 'KV', handy: 'Handy', sonst: 'Sonstige',
-};
+/** Verkaufs-Kategorie (z. B. NEU, VVL). Die id bleibt fest, der Name ist frei änderbar. */
+export interface Category { id: string; label: string; ticket: boolean }
+/** Tägliche Pflicht-Checkliste („Basics“) */
+export interface Basic { id: string; label: string }
+
+/** Kategorien mit Sonderrolle: VVL → Quote „VVL mit Zusatz“, KV → Rückruf-Kette */
+export const VVL_ID = 'vvl';
+export const KV_ID = 'kv';
+
+export const DEFAULT_CATS: Category[] = [
+  { id: 'neu', label: 'NEU', ticket: true },
+  { id: 'vvl', label: 'VVL', ticket: true },
+  { id: 'dsl', label: 'DSL', ticket: true },
+  { id: 'kv', label: 'KV', ticket: true },
+  { id: 'handy', label: 'Handy', ticket: true },
+  { id: 'sonst', label: 'Sonstige', ticket: true },
+];
+export const DEFAULT_BASICS: Basic[] = [
+  { id: 'doku', label: 'Doku' },
+  { id: 'zeit', label: 'Pünktlich' },
+  { id: 'kleid', label: 'Kleidung/Schild' },
+  { id: 'rein', label: 'Reinigung' },
+  { id: 'handyfrei', label: 'Kein Privathandy' },
+];
+export const MAX_CATS = 12;
+export const MAX_BASICS = 10;
+export const LABEL_MAX = 20;
+/** Feldnamen, die keine Kategorie/Basic-id sein dürfen (Ziele, Sync-Spalten) */
+export const RESERVED_IDS = new Set([
+  'tickets', 'provmin', 'provmax', 'provMin', 'provMax', 'datum', 'ts', 'frei', 'anrufe', 'termine', 'vvlplus',
+  'prov', 'prov_report', 'provision', 'energie', 'notiz', 'geloescht', 'cnt', 'checks', 'note', 'energy',
+]);
+export const isValidId = (x: unknown): x is string => typeof x === 'string' && /^[a-z][a-z0-9_]{0,23}$/.test(x) && !RESERVED_IDS.has(x);
+
+/** Neue, eindeutige id aus einem Namen, z. B. „Zubehör“ → c_zubehoer */
+export function makeId(prefix: 'c' | 'b', label: string, taken: Iterable<string>): string {
+  const used = new Set(taken);
+  const slug = label.toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 16) || 'x';
+  const base = `${prefix}_${slug}`;
+  let id = base;
+  for (let i = 2; used.has(id); i++) id = `${base}_${i}`;
+  return id;
+}
+
 export const ACTIVITY_KEYS = ['anrufe', 'termine', 'vvlplus'] as const;
 export type ActivityKey = (typeof ACTIVITY_KEYS)[number];
 export const ACTIVITY_LABELS: Record<ActivityKey, string> = {
   anrufe: 'Anrufe', termine: 'Termine vereinbart', vvlplus: 'VVL mit Zusatz',
 };
-export type CountKey = TicketKey | ActivityKey;
-export const COUNT_KEYS: CountKey[] = [...TICKET_KEYS, ...ACTIVITY_KEYS];
 
 export interface Day {
   ts: number;
-  neu: number; vvl: number; dsl: number; kv: number; handy: number; sonst: number;
+  /** Anzahl Abschlüsse pro Kategorie-id */
+  cnt: Record<string, number>;
   anrufe: number; termine: number; vvlplus: number;
   /** Provision laut Live-Report; null = Schätzung */
   prov: number | null;
-  checks: Record<CheckKey, boolean>;
+  /** erledigte Basics pro Basic-id */
+  checks: Record<string, boolean>;
   energy: number;
   note: string;
   frei: boolean;
@@ -38,14 +71,24 @@ export type DayMap = Record<string, DayRecord>;
 
 export const isDeleted = (r: DayRecord | undefined): r is Deleted => !!r && (r as Deleted).del === true;
 export const liveDay = (r: DayRecord | undefined): Day | undefined => (r && !isDeleted(r) ? r : undefined);
+export const count = (d: Day, id: string) => d.cnt[id] ?? 0;
 
-export interface Goals { tickets: number; neu: number; vvl: number; dsl: number; kv: number; provMin: number; provMax: number }
-export type Rates = Record<TicketKey, number>;
+/** Monatsziele: tickets, provMin, provMax und je Kategorie-id. Fehlend = 0 = kein Ziel. */
+export type Goals = Record<string, number>;
+/** Provision pro Abschluss je Kategorie-id */
+export type Rates = Record<string, number>;
+export const goal = (g: Goals, k: string) => g[k] ?? 0;
+
 export interface Settings {
+  cats: Category[];
+  basics: Basic[];
+  /** Bundesland für die Feiertage */
+  state: StateCode;
+  /** Erster Tag des Abrechnungszeitraums (1 = Kalendermonat) */
+  periodStart: number;
   /** Vorgabe für neue Monate */
   goals: Goals;
   rates: Rates;
-  kvTicket: boolean;
   sat: boolean;
   free: number;
   /** Ziel-Quote „VVL mit Zusatz“ in Prozent, 0 = kein Ziel */
@@ -59,19 +102,24 @@ export type MonthCfgs = Record<string, MonthCfg>;
 
 export const NOTE_MAX = 1000;
 
-export const emptyGoals = (): Goals => ({ tickets: 0, neu: 0, vvl: 0, dsl: 0, kv: 0, provMin: 0, provMax: 0 });
-export const emptyRates = (): Rates => ({ neu: 0, vvl: 0, dsl: 0, kv: 0, handy: 0, sonst: 0 });
+export const emptyGoals = (): Goals => ({ tickets: 0, provMin: 0, provMax: 0 });
+export const emptyRates = (): Rates => ({});
 
 /** Neutrale Vorgaben – jede:r trägt die eigene Zielvereinbarung ein oder übernimmt eine Team-Vorlage. */
 export const defaultSettings = (): Settings => ({
+  cats: DEFAULT_CATS.map((c) => ({ ...c })),
+  basics: DEFAULT_BASICS.map((b) => ({ ...b })),
+  state: 'NI',
+  periodStart: 1,
   goals: emptyGoals(),
   rates: emptyRates(),
-  kvTicket: true,
   sat: true,
   free: 1,
   vvlPlus: 0,
   bonus: 0,
 });
+
+export const hasCat = (s: Pick<Settings, 'cats'>, id: string) => s.cats.some((c) => c.id === id);
 
 /** Einstellungen mit den Zielen/Sätzen, die im Monat `ym` gelten. */
 export function forMonth(s: Settings, cfgs: MonthCfgs, ym: string): Settings {
@@ -81,10 +129,10 @@ export function forMonth(s: Settings, cfgs: MonthCfgs, ym: string): Settings {
 
 export const emptyDay = (): Day => ({
   ts: 0,
-  neu: 0, vvl: 0, dsl: 0, kv: 0, handy: 0, sonst: 0,
+  cnt: {},
   anrufe: 0, termine: 0, vvlplus: 0,
   prov: null,
-  checks: { doku: false, zeit: false, kleid: false, rein: false, handyfrei: false },
+  checks: {},
   energy: 0,
   note: '',
   frei: false,

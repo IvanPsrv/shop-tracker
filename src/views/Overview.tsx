@@ -1,7 +1,7 @@
 import type { Store } from '../App';
-import { addMonths, fmtMonth } from '../lib/dates';
+import { addMonths, fmtMonth, fmtRange } from '../lib/dates';
 import { FORECAST_MIN_DAYS, kvPipeline, monthStats } from '../lib/calc';
-import { CHECK_KEYS, CHECK_LABELS } from '../lib/model';
+import { KV_ID, VVL_ID, goal, hasCat } from '../lib/model';
 import { copyText } from '../lib/clip';
 import { coachText, monthShareText } from '../lib/share';
 import { Bar, MonthNav, Section, fmt1, fmtEur, fmtPct } from '../components';
@@ -10,8 +10,9 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
   const { days, today } = store;
   const s = store.settingsFor(month);
   const m = monthStats(month, days, s, today);
-  const g = s.goals;
+  const g = { provMin: goal(s.goals, 'provMin'), provMax: goal(s.goals, 'provMax'), kv: goal(s.goals, KV_ID) };
   const p = m.plan;
+  const vvlSum = m.sums.cnt[VVL_ID] ?? 0;
   const hasProvGoal = g.provMin > 0 || g.provMax > 0;
   const marks: { at: number; label: string }[] = [];
   if (g.provMin > 0) marks.push({ at: g.provMin, label: `Min ${g.provMin}` });
@@ -22,7 +23,7 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
 
   return (
     <div className="stack">
-      <MonthNav label={fmtMonth(month)} onPrev={() => setMonth(addMonths(month, -1))} onNext={() => setMonth(addMonths(month, 1))} />
+      <MonthNav label={fmtMonth(month)} sub={fmtRange(month, s.periodStart)} onPrev={() => setMonth(addMonths(month, -1))} onNext={() => setMonth(addMonths(month, 1))} />
 
       <section className="card">
         <div className="muted small">Provision brutto</div>
@@ -60,14 +61,17 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
         ))}
       </Section>
 
+      {hasCat(s, VVL_ID) && (
       <Section title="VVL mit Zusatz" right={<span className={`num strong${m.vvlPlusBehind ? ' red' : ''}`}>{fmtPct(m.vvlPlusQuote)}</span>}>
-        <Bar value={m.sums.vvlplus} max={Math.max(m.sums.vvl, 1)} soll={m.vvlPlusTarget !== null ? m.sums.vvl * m.vvlPlusTarget : undefined} behind={m.vvlPlusBehind} />
+        <Bar value={m.sums.vvlplus} max={Math.max(vvlSum, 1)} soll={m.vvlPlusTarget !== null ? vvlSum * m.vvlPlusTarget : undefined} behind={m.vvlPlusBehind} />
         <p className={`small${m.vvlPlusBehind ? ' red' : ' muted'}`}>
-          {m.sums.vvlplus} von {m.sums.vvl} VVL
-          {m.vvlPlusTarget !== null && ` · Ziel ${s.vvlPlus} % (${Math.ceil(m.sums.vvl * m.vvlPlusTarget)})`}
+          {m.sums.vvlplus} von {vvlSum} VVL
+          {m.vvlPlusTarget !== null && ` · Ziel ${s.vvlPlus} % (${Math.ceil(vvlSum * m.vvlPlusTarget)})`}
         </p>
       </Section>
+      )}
 
+      {hasCat(s, KV_ID) && (
       <Section title="Rückruf-Kette">
         <div className="chain num">
           <div><b>{m.chain.anrufe}</b><small>Anrufe</small></div><span>→</span>
@@ -91,14 +95,17 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
           </p>
         )}
       </Section>
+      )}
 
+      {s.basics.length > 0 && (
       <Section title={`Basics${s.bonus > 0 ? ` (${fmtEur(s.bonus)} Prämie)` : ''}`}>
         <div className="chain num">
-          <div><b>{m.basics.allFive}/{m.basics.counted}</b><small>alle 5</small></div>
-          <div><b>{m.basics.doku}/{m.basics.counted}</b><small>Doku</small></div>
+          <div><b>{m.basics.allDone}/{m.basics.counted}</b><small>{s.basics.length > 1 ? `alle ${s.basics.length}` : s.basics[0].label}</small></div>
+          {s.basics.slice(0, 2).length > 1 && <div><b>{m.basics.perCheck[s.basics[0].id]}/{m.basics.counted}</b><small>{s.basics[0].label}</small></div>}
         </div>
-        <p className="small muted">{CHECK_KEYS.map((c) => `${CHECK_LABELS[c]} ${m.basics.perCheck[c]}`).join(' · ')}. Gezählt werden erfasste Arbeitstage, freie Tage nicht.</p>
+        <p className="small muted">{s.basics.map((b) => `${b.label} ${m.basics.perCheck[b.id]}`).join(' · ')}. Gezählt werden erfasste Arbeitstage, freie Tage nicht.</p>
       </Section>
+      )}
 
       <button type="button" className="btn" onClick={() => copy(monthShareText(month, days, s, today), 'Monat kopiert')}>Monat für Chat kopieren</button>
       <button type="button" className="btn" onClick={() => copy(coachText(month, days, s, today), 'Kopiert – jetzt im KI-Chat einfügen')}>Für KI-Coach kopieren</button>

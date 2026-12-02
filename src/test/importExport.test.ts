@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildExport, mergeCfgs, mergeDays, parseImport } from '../lib/importExport';
-import { type Day, defaultSettings, emptyDay } from '../lib/model';
+import { buildExport, isLegacyDay, isLegacySettings, mergeCfgs, mergeDays, parseImport, sanitizeDay, sanitizeSettings } from '../lib/importExport';
+import { DEFAULT_BASICS, DEFAULT_CATS, type Day, defaultSettings, emptyDay } from '../lib/model';
 import { dayShareText } from '../lib/share';
 import { testSettings } from './fixtures';
 
@@ -14,13 +14,45 @@ const sample = {
     energy: 0, note: '', frei: false } } } },
 };
 
+const v1day = { ts: 7, neu: 1, vvl: 5, dsl: 0, kv: 2, handy: 1, sonst: 0, anrufe: 10, termine: 3, vvlplus: 2, prov: 37,
+  checks: { doku: true, zeit: true, kleid: false, rein: true, handyfrei: true }, energy: 4, note: 'gut', frei: false };
+
 describe('Import', () => {
-  it('liest das ursprüngliche Format (v1 ohne Monatsziele)', () => {
+  it('liest das ursprüngliche Format (v1) und wandelt es um', () => {
     const r = parseImport(JSON.stringify(sample));
-    expect(r.settings).toEqual({ ...sample.settings, vvlPlus: 0, bonus: 0 });
-    expect(r.days['2026-12-02']).toEqual(sample.months['2026-12'].days['2026-12-02']);
+    const { kvTicket: _k, ...rest } = sample.settings;
+    expect(r.settings).toEqual({ ...rest, cats: DEFAULT_CATS, basics: DEFAULT_BASICS, state: 'NI', periodStart: 1, vvlPlus: 0, bonus: 0 });
+    expect(r.days['2026-12-02']).toEqual(emptyDay());
     expect(r.cfgs).toEqual({});
     expect(r.skipped).toEqual([]);
+  });
+  it('v1-Tag: Zahlen landen in cnt, Basics bleiben erhalten, Zeitstempel unverändert', () => {
+    const d = sanitizeDay(v1day) as Day;
+    expect(d).toEqual({ ts: 7, cnt: { neu: 1, vvl: 5, kv: 2, handy: 1 }, anrufe: 10, termine: 3, vvlplus: 2, prov: 37,
+      checks: { doku: true, zeit: true, rein: true, handyfrei: true }, energy: 4, note: 'gut', frei: false });
+    expect(isLegacyDay(v1day)).toBe(true);
+    expect(isLegacyDay(d)).toBe(false);
+    expect(isLegacyDay({ del: true, ts: 1 })).toBe(false);
+  });
+  it('v1-Einstellungen: „KV zählt nicht als Ticket“ wird übernommen', () => {
+    const st = sanitizeSettings({ ...sample.settings, kvTicket: false });
+    expect(st.cats.find((c) => c.id === 'kv')!.ticket).toBe(false);
+    expect(st.cats.filter((c) => c.ticket)).toHaveLength(5);
+    expect(isLegacySettings(sample.settings)).toBe(true);
+    expect(isLegacySettings(st)).toBe(false);
+  });
+  it('Kategorien/Basics werden geprüft: ungültige ids, Doppelte und reservierte Namen fallen weg', () => {
+    const st = sanitizeSettings({
+      cats: [{ id: 'c_a', label: '  Zubehör  ' }, { id: 'c_a', label: 'doppelt' }, { id: 'tickets', label: 'x' }, { id: 'A B', label: 'x' }, { id: 'c_b', label: '', ticket: false }],
+      basics: [{ id: 'c_a', label: 'kollidiert' }, { id: 'b_x', label: 'Kasse' }],
+      state: 'XX', periodStart: 40,
+    });
+    expect(st.cats).toEqual([{ id: 'c_a', label: 'Zubehör', ticket: true }, { id: 'c_b', label: 'c_b', ticket: false }]);
+    expect(st.basics).toEqual([{ id: 'b_x', label: 'Kasse' }]);
+    expect(st.state).toBe('NI');
+    expect(st.periodStart).toBe(28);
+    expect(sanitizeSettings({ cats: [], basics: [] }).cats).toEqual(DEFAULT_CATS);
+    expect(sanitizeSettings({ basics: [] }).basics).toEqual([]);
   });
   it('Export → Import ist verlustfrei (Roundtrip inkl. Monatszielen und Löschmarkern)', () => {
     const r = parseImport(JSON.stringify(sample));
@@ -28,7 +60,8 @@ describe('Import', () => {
     const out = buildExport(r.settings!, { ...r.days, '2026-12-03': { del: true, ts: 9 } }, cfgs, new Date('2026-12-02T20:00:00Z'));
     expect(Object.keys(out)).toEqual(['app', 'version', 'exported', 'settings', 'months']);
     expect(Object.keys(out.months)).toEqual(['2026-11', '2026-12']);
-    expect(out.months['2026-12'].days['2026-12-02']).toEqual(sample.months['2026-12'].days['2026-12-02']);
+    expect(out.version).toBe(2);
+    expect(out.months['2026-12'].days['2026-12-02']).toEqual(emptyDay());
     const back = parseImport(JSON.stringify(out));
     expect(back.days['2026-12-03']).toEqual({ del: true, ts: 9 });
     expect(back.cfgs).toEqual(cfgs);
@@ -46,9 +79,9 @@ describe('Import', () => {
     const d = r.days['2026-12-02'] as Day;
     expect(r.settings!.goals.tickets).toBe(0);
     expect(r.settings).not.toHaveProperty('extra');
-    expect(d).toMatchObject({ neu: 0, vvl: 4, dsl: 0, kv: 3, prov: null, energy: 5 });
+    expect(d).toMatchObject({ cnt: { vvl: 4, kv: 3 }, prov: null, energy: 5 });
     expect(d.note.length).toBe(1000);
-    expect(d.checks).toEqual({ doku: true, zeit: false, kleid: false, rein: false, handyfrei: false });
+    expect(d.checks).toEqual({ doku: true, foo: true });
     expect(d).not.toHaveProperty('kundenname');
     expect(r.skipped.sort()).toEqual(['2026-11-30', '2026-13-01', 'banane']);
   });
@@ -59,14 +92,14 @@ describe('Import', () => {
 });
 
 describe('Merge', () => {
-  const a: Day = { ...emptyDay(), ts: 100, vvl: 3 };
-  const b: Day = { ...emptyDay(), ts: 200, vvl: 7 };
+  const a: Day = { ...emptyDay(), ts: 100, cnt: { vvl: 3 } };
+  const b: Day = { ...emptyDay(), ts: 200, cnt: { vvl: 7 } };
   it('neuerer ts gewinnt in beide Richtungen', () => {
     expect(mergeDays({ x: a }, { x: b }).merged.x).toBe(b);
     expect(mergeDays({ x: b }, { x: a }).merged.x).toBe(b);
     expect(mergeDays({ x: b }, { x: a }).changed).toEqual([]);
   });
-  it('Gleichstand behält lokal', () => expect(mergeDays({ x: a }, { x: { ...a, vvl: 99 } }).merged.x).toBe(a));
+  it('Gleichstand behält lokal', () => expect(mergeDays({ x: a }, { x: { ...a, cnt: { vvl: 99 } } }).merged.x).toBe(a));
   it('gelöschte Tage tauchen nicht wieder auf', () => {
     const del = { del: true as const, ts: 300 };
     expect(mergeDays({ x: del }, { x: b }).merged.x).toBe(del);
@@ -85,13 +118,22 @@ describe('Merge', () => {
 
 describe('Chat-Text', () => {
   it('Tagesstand im gewünschten Format', () => {
-    const d: Day = { ...emptyDay(), ts: 1, neu: 1, vvl: 5, kv: 2, handy: 1, vvlplus: 2, anrufe: 10, termine: 3, prov: 37, energy: 4,
-      checks: { doku: true, zeit: true, kleid: false, rein: true, handyfrei: true }, note: 'gut' };
+    const d = sanitizeDay(v1day) as Day;
     const t = dayShareText('2026-12-02', { '2026-12-02': d }, defaultSettings(), '2026-12-02');
-    expect(t.split('\n')[0]).toBe('Mi 02.12.2026: NEU 1 · VVL 5 · DSL 0 · KV 2 · Handy 1 · Sonst. 0 → 9 Tickets · VVL mit Zusatz 2 · Anrufe 10, Termine 3 · Provision 37 € · Basics: ✓ Doku, ✓ Pünktlich, ✗ Kleidung/Schild, ✓ Reinigung, ✓ Kein Privathandy · Energie 4/5 · Notiz: gut');
+    expect(t.split('\n')[0]).toBe('Mi 02.12.2026: NEU 1 · VVL 5 · DSL 0 · KV 2 · Handy 1 · Sonstige 0 → 9 Tickets · VVL mit Zusatz 2 · Anrufe 10, Termine 3 · Provision 37 € · Basics: ✓ Doku, ✓ Pünktlich, ✗ Kleidung/Schild, ✓ Reinigung, ✓ Kein Privathandy · Energie 4/5 · Notiz: gut');
     expect(t.split('\n')[1]).toMatch(/^Monat Dezember 2026/);
     const withGoals = dayShareText('2026-12-02', { '2026-12-02': d }, testSettings(), '2026-12-02').split('\n')[1];
     expect(withGoals).toContain('Provision 37 € (Min 800 / Ziel 1200)');
     expect(withGoals).toContain('NEU 1/15');
+  });
+});
+
+describe('Chat-Text mit eigenen Kategorien und Zeitraum', () => {
+  it('nutzt Namen der Kategorien und zeigt den Zeitraum', () => {
+    const st = { ...defaultSettings(), periodStart: 26, cats: [{ id: 'c_tv', label: 'TV', ticket: true }], basics: [] };
+    const d: Day = { ...emptyDay(), ts: 1, cnt: { c_tv: 3 } };
+    const t = dayShareText('2026-11-30', { '2026-11-30': d }, st, '2026-11-30').split('\n');
+    expect(t[0]).toBe('Mo 30.11.2026: TV 3 → 3 Tickets · Anrufe 0, Termine 0 · Provision 0 € (geschätzt) · Energie –');
+    expect(t[1]).toMatch(/^Monat Dezember 2026 \(26\.11\.–25\.12\.\)/);
   });
 });

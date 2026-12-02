@@ -75,10 +75,10 @@ export const Section = ({ title, children, right }: { title: string; children: R
   </section>
 );
 
-export const MonthNav = ({ label, onPrev, onNext }: { label: string; onPrev: () => void; onNext: () => void }) => (
+export const MonthNav = ({ label, sub, onPrev, onNext }: { label: string; sub?: string; onPrev: () => void; onNext: () => void }) => (
   <div className="nav">
     <button type="button" className="navbtn" onClick={onPrev} aria-label="Vorheriger Monat">‹</button>
-    <div className="nav-label">{label}</div>
+    <div className="nav-label">{label}{sub && <small className="nav-sub">{sub}</small>}</div>
     <button type="button" className="navbtn" onClick={onNext} aria-label="Nächster Monat">›</button>
   </div>
 );

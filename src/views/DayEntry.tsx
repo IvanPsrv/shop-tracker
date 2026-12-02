@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Store } from '../App';
-import { ACTIVITY_KEYS, ACTIVITY_LABELS, CHECK_KEYS, CHECK_LABELS, type Day, NOTE_MAX, TICKET_KEYS, TICKET_LABELS, emptyDay, liveDay } from '../lib/model';
-import { WD_SHORT, addDays, dow, fmtDate, holidayName, isWorkday, monthOf } from '../lib/dates';
-import { type DayTarget, dayProv, dayTargets, estimateProv, tickets } from '../lib/calc';
+import { ACTIVITY_LABELS, type Day, KV_ID, NOTE_MAX, VVL_ID, count, emptyDay, hasCat, liveDay } from '../lib/model';
+import { WD_SHORT, addDays, dow, fmtDate, holidayName, isWorkday } from '../lib/dates';
+import { type DayTarget, checkCount, dayProv, dayTargets, estimateProv, tickets } from '../lib/calc';
 import { copyText } from '../lib/clip';
 import { dayShareText } from '../lib/share';
 import { Counter, fmtEur } from '../components';
@@ -13,7 +13,7 @@ const provToText = (p: number | null) => (p != null ? String(p).replace('.', ','
 
 export function DayEntry({ store, date, setDate }: { store: Store; date: string; setDate: (k: string) => void }) {
   const { days, today } = store;
-  const s = store.settingsFor(monthOf(date));
+  const s = store.settingsFor(store.period(date));
   const stored = liveDay(days[date]);
   const [draft, setDraft] = useState<Day>(() => stored ?? emptyDay());
   const [status, setStatus] = useState<string>(stored?.ts ? `gespeichert ${hhmm(stored.ts)}` : '');
@@ -87,11 +87,12 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
     update({ prov: clean === '' || !Number.isFinite(n) ? null : Math.max(0, n) });
   };
 
-  const holiday = holidayName(date);
-  const est = estimateProv(draft, s.rates);
+  const holiday = holidayName(date, s.state);
+  const est = estimateProv(draft, s);
   const exists = !!stored || !!pending.current;
   const targets = draft.frei ? null : dayTargets(date, days, s);
-  const actual = (k: DayTarget['key']) => (k === 'prov' ? dayProv(draft, s.rates) : k === 'tickets' ? tickets(draft, s) : draft[k]);
+  const actual = (k: DayTarget['key']) => (k === 'prov' ? dayProv(draft, s) : k === 'tickets' ? tickets(draft, s) : count(draft, k));
+  const activities = (['anrufe', 'termine', 'vvlplus'] as const).filter((k) => k !== 'vvlplus' || hasCat(s, VVL_ID));
 
   return (
     <div className="stack">
@@ -99,7 +100,7 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
         <button type="button" className="navbtn" onClick={() => setDate(addDays(date, -1))} aria-label="Vortag">‹</button>
         <label className="nav-label datelabel">
           <span className="num">{WD_SHORT[dow(date)]} {fmtDate(date)}</span>
-          <small>{date === today ? 'heute' : holiday ?? (!isWorkday(date, s.sat) ? 'kein Arbeitstag' : ' ')}</small>
+          <small>{date === today ? 'heute' : holiday ?? (!isWorkday(date, s.sat, s.state) ? 'kein Arbeitstag' : ' ')}</small>
           <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Datum wählen" />
         </label>
         <button type="button" className="navbtn" onClick={() => setDate(addDays(date, 1))} aria-label="Folgetag">›</button>
@@ -141,15 +142,16 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
           <section className="card">
             <div className="card-head"><h2>Tickets</h2><span className="num strong">{tickets(draft, s)}</span></div>
             <div className="grid2">
-              {TICKET_KEYS.map((k) => (
-                <Counter key={k} label={TICKET_LABELS[k]} sub={k === 'kv' && !s.kvTicket ? '(kein Ticket)' : undefined} value={draft[k]} onChange={(v) => update({ [k]: v })} />
+              {s.cats.map((c) => (
+                <Counter key={c.id} label={c.label} sub={!c.ticket ? '(kein Ticket)' : c.id === KV_ID ? '(Rückruf)' : undefined} value={count(draft, c.id)}
+                  onChange={(v) => update({ cnt: { ...draft.cnt, [c.id]: v } })} />
               ))}
             </div>
           </section>
           <section className="card">
             <div className="card-head"><h2>Aktivität</h2><small className="muted">zählt nicht als Ticket</small></div>
             <div className="grid2">
-              {ACTIVITY_KEYS.map((k) => (
+              {activities.map((k) => (
                 <Counter key={k} label={ACTIVITY_LABELS[k]} value={draft[k]} onChange={(v) => update({ [k]: v })} />
               ))}
             </div>
@@ -161,16 +163,21 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
             </label>
             <p className="muted small">{draft.prov === null ? `Schätzung: ${fmtEur(est)}` : `Report: ${fmtEur(draft.prov)} · Schätzung wäre ${fmtEur(est)}`}</p>
           </section>
-          <section className="card">
-            <div className="card-head"><h2>Basics</h2><span className="num strong">{CHECK_KEYS.filter((c) => draft.checks[c]).length}/5</span></div>
-            <div className="toggles">
-              {CHECK_KEYS.map((c) => (
-                <button type="button" key={c} className={`toggle${draft.checks[c] ? ' on' : ''}`} aria-pressed={draft.checks[c]} onClick={() => update({ checks: { ...draft.checks, [c]: !draft.checks[c] } })}>
-                  <span className="tick">{draft.checks[c] ? '✓' : ''}</span>{CHECK_LABELS[c]}
-                </button>
-              ))}
-            </div>
-          </section>
+          {s.basics.length > 0 && (
+            <section className="card">
+              <div className="card-head"><h2>Basics</h2><span className="num strong">{checkCount(draft, s)}/{s.basics.length}</span></div>
+              <div className="toggles">
+                {s.basics.map((b) => {
+                  const on = !!draft.checks[b.id];
+                  return (
+                    <button type="button" key={b.id} className={`toggle${on ? ' on' : ''}`} aria-pressed={on} onClick={() => update({ checks: { ...draft.checks, [b.id]: !on } })}>
+                      <span className="tick">{on ? '✓' : ''}</span>{b.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           <section className="card">
             <h2>Energie</h2>
             <div className="energy">

@@ -1,21 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { dayProv, dayTargets, estimateProv, kvPipeline, monthStats, tickets, weekdayAverages } from '../lib/calc';
-import { type Day, type DayMap, defaultSettings, emptyDay, forMonth } from '../lib/model';
-import { testSettings } from './fixtures';
+import { type DayMap, defaultSettings, forMonth } from '../lib/model';
+import { day, testSettings } from './fixtures';
 
-const day = (p: Partial<Day>): Day => ({ ...emptyDay(), ts: 1, ...p });
 const s = testSettings();
 const allChecks = { doku: true, zeit: true, kleid: true, rein: true, handyfrei: true };
 
 describe('Tickets & Provision', () => {
   const d = day({ neu: 1, vvl: 5, dsl: 0, kv: 2, handy: 1, sonst: 0 });
   it('Tickets inkl. KV', () => expect(tickets(d, s)).toBe(9));
-  it('KV als Ticket abschaltbar', () => expect(tickets(d, { kvTicket: false })).toBe(7));
-  it('Schätzung = Anzahl × Satz', () => expect(estimateProv(d, s.rates)).toBe(12 + 5 * 2 + 2 * 4 + 6));
+  it('KV als Ticket abschaltbar', () => expect(tickets(d, { cats: s.cats.map((c) => (c.id === 'kv' ? { ...c, ticket: false } : c)) })).toBe(7));
+  it('Schätzung = Anzahl × Satz', () => expect(estimateProv(d, s)).toBe(12 + 5 * 2 + 2 * 4 + 6));
   it('Report-Wert gewinnt, auch 0', () => {
-    expect(dayProv({ ...d, prov: 37 }, s.rates)).toBe(37);
-    expect(dayProv({ ...d, prov: 0 }, s.rates)).toBe(0);
-    expect(dayProv({ ...d, prov: null }, s.rates)).toBe(36);
+    expect(dayProv({ ...d, prov: 37 }, s)).toBe(37);
+    expect(dayProv({ ...d, prov: 0 }, s)).toBe(0);
+    expect(dayProv({ ...d, prov: null }, s)).toBe(36);
   });
 });
 
@@ -56,7 +55,8 @@ describe('Monatsstand', () => {
     expect(m.chain.callsPerKv).toBe(15);
     expect(m.chain.kvMissing).toBe(18);
     expect(m.chain.callsPerDayNeeded).toBe(15); // 15 × 18 / 18
-    expect(m.basics).toMatchObject({ counted: 2, allFive: 1, doku: 2 });
+    expect(m.basics).toMatchObject({ counted: 2, allDone: 1 });
+    expect(m.basics.perCheck.doku).toBe(2);
   });
   it('Wochentags-Schnitt ohne freie Tage', () => {
     const w = weekdayAverages(days, () => s);
@@ -149,5 +149,42 @@ describe('KV-Fenster', () => {
   });
   it('Quote erst ab 5 Terminen', () => {
     expect(kvPipeline({ '2026-12-01': day({ termine: 3, kv: 1 }) }, '2026-12-02').expected).toBeNull();
+  });
+});
+
+describe('Eigene Kategorien, Basics und Zeitraum', () => {
+  const custom = {
+    ...testSettings(),
+    cats: [
+      { id: 'vvl', label: 'Verlängerung', ticket: true },
+      { id: 'c_zubehoer', label: 'Zubehör', ticket: false },
+      { id: 'c_versicherung', label: 'Versicherung', ticket: true },
+    ],
+    basics: [{ id: 'b_kasse', label: 'Kasse gezählt' }],
+    goals: { tickets: 0, provMin: 0, provMax: 0, c_versicherung: 10, c_zubehoer: 5 },
+    rates: { vvl: 2, c_zubehoer: 3, c_versicherung: 5 },
+  };
+  const d = day({ vvl: 2, cnt: { vvl: 2, c_zubehoer: 4, c_versicherung: 1, neu: 9 }, checks: { b_kasse: true } });
+  it('Nicht-Ticket-Kategorie zählt zur Provision, nicht zu den Tickets; gelöschte Kategorien werden ignoriert', () => {
+    expect(tickets(d, custom)).toBe(3);
+    expect(estimateProv(d, custom)).toBe(2 * 2 + 4 * 3 + 5);
+  });
+  it('Ziele pro Kategorie, ohne VVL-/KV-Sonderauswertung wenn nicht vorhanden', () => {
+    const m = monthStats('2026-12', { '2026-12-01': d }, custom, '2026-12-02');
+    expect(m.goals.map((g) => [g.key, g.label, g.ist])).toEqual([['c_zubehoer', 'Zubehör', 4], ['c_versicherung', 'Versicherung', 1]]);
+    expect(m.basics).toMatchObject({ counted: 1, allDone: 1, perCheck: { b_kasse: 1 } });
+    const t = dayTargets('2026-12-02', { '2026-12-01': d }, custom)!;
+    expect(t.map((x) => x.key)).toEqual(['c_zubehoer', 'c_versicherung']);
+  });
+  it('Abrechnungszeitraum ab dem 26.: Tage im November zählen zum Dezember', () => {
+    const ps = { ...s, periodStart: 26 };
+    const days = { '2026-11-27': day({ vvl: 5 }), '2026-12-26': day({ vvl: 7 }) };
+    expect(monthStats('2026-12', days, ps, '2026-12-01').sums.cnt.vvl).toBe(5);
+    expect(monthStats('2027-01', days, ps, '2026-12-27').sums.cnt.vvl).toBe(7);
+    expect(monthStats('2027-01', days, ps, '2026-12-27').isCurrent).toBe(true);
+  });
+  it('Bundesland: Fronleichnam ist in Bayern kein Arbeitstag', () => {
+    expect(dayTargets('2026-06-04', {}, { ...s, state: 'BY' })).toBeNull();
+    expect(dayTargets('2026-06-04', {}, s)).not.toBeNull();
   });
 });

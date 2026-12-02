@@ -1,17 +1,17 @@
 import { useRef, useState } from 'react';
 import type { Store } from '../App';
 import type { Settings } from '../lib/model';
-import { addMonths, fmtMonth, monthOf } from '../lib/dates';
+import { addMonths, fmtMonth, fmtRange } from '../lib/dates';
 import { copyText } from '../lib/clip';
 import { monthShareText } from '../lib/share';
 import { decodeTemplate, encodeTemplate, templateMessage } from '../lib/template';
 import { appUrl } from '../lib/platform';
 import { MonthNav, Section } from '../components';
-import { GoalFields, RateFields, RuleFields } from './fields';
+import { BasicEditor, CatEditor, GoalFields, RateFields, RuleFields } from './fields';
 
 export function SettingsView({ store, month }: { store: Store; month: string }) {
   const s = store.settings;
-  const current = monthOf(store.today);
+  const current = store.period(store.today);
   const [m, setM] = useState(month);
   const cfg = store.settingsFor(m);
   const [importText, setImportText] = useState('');
@@ -43,16 +43,26 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
   return (
     <div className="stack">
       <Section title="Ziele & Provision">
-        <MonthNav label={fmtMonth(m)} onPrev={() => setM(addMonths(m, -1))} onNext={() => setM(addMonths(m, 1))} />
+        <MonthNav label={fmtMonth(m)} sub={fmtRange(m, s.periodStart)} onPrev={() => setM(addMonths(m, -1))} onNext={() => setM(addMonths(m, 1))} />
         <p className="small muted">
           {m >= current
             ? `Gilt für ${fmtMonth(m)} und alle folgenden Monate. Vergangene Monate behalten ihre Ziele.`
             : `Nur für ${fmtMonth(m)} (vergangener Monat).`}
         </p>
         <h3>Monatsziele</h3>
-        <GoalFields key={`g-${m}`} goals={cfg.goals} onChange={(goals) => store.saveMonthCfg(m, { goals, rates: cfg.rates })} />
+        <GoalFields key={`g-${m}`} goals={cfg.goals} cats={s.cats} onChange={(goals) => store.saveMonthCfg(m, { goals, rates: cfg.rates })} />
         <h3>Provision pro Abschluss</h3>
-        <RateFields key={`r-${m}`} rates={cfg.rates} onChange={(rates) => store.saveMonthCfg(m, { goals: cfg.goals, rates })} />
+        <RateFields key={`r-${m}`} rates={cfg.rates} cats={s.cats} onChange={(rates) => store.saveMonthCfg(m, { goals: cfg.goals, rates })} />
+      </Section>
+
+      <Section title="Kategorien">
+        <p className="small muted">Was du verkaufst und zählst. Namen, Reihenfolge und „zählt als Ticket“ gelten für alle Monate. Ziele und Provision pro Kategorie stellst du oben ein.</p>
+        <CatEditor cats={s.cats} basics={s.basics} onChange={(cats) => store.saveSettings({ ...s, cats })} />
+      </Section>
+
+      <Section title="Basics (tägliche Checkliste)">
+        <p className="small muted">Was du jeden Tag abhaken willst, z. B. für eine Prämie. Leer lassen = keine Basics.</p>
+        <BasicEditor basics={s.basics} cats={s.cats} onChange={(basics) => store.saveSettings({ ...s, basics })} />
       </Section>
 
       <Section title="Regeln">
@@ -99,7 +109,7 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
 
       <Section title="Team-Vorlage">
         <p className="small muted">
-          Teilt den App-Link mit deinen Zielen, Provisionssätzen und Regeln von {fmtMonth(current)}, z. B. in der WhatsApp-Gruppe. Deine Verkaufszahlen sind nicht enthalten.
+          Teilt den App-Link mit deinen Kategorien, Basics, Zielen, Provisionssätzen und Regeln von {fmtMonth(current)}, z. B. in der WhatsApp-Gruppe. Deine Verkaufszahlen sind nicht enthalten.
         </p>
         <button type="button" className="btn" onClick={shareTemplate}>Vorlage teilen</button>
         <div className="stack top">
@@ -116,8 +126,8 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
         {tplPending && (
           <div className="confirm">
             <span>
-              Vorlage übernehmen? Ziele und Provisionssätze ab {fmtMonth(current)} und die Regeln werden ersetzt
-              (Provision Min {tplPending.goals.provMin} €, Ziel {tplPending.goals.provMax} €, Tickets {tplPending.goals.tickets}).
+              Vorlage übernehmen? Kategorien, Basics, Regeln sowie Ziele und Provisionssätze ab {fmtMonth(current)} werden ersetzt
+              (Kategorien: {tplPending.cats.map((c) => c.label).join(', ')} · Provision Min {tplPending.goals.provMin ?? 0} €, Ziel {tplPending.goals.provMax ?? 0} €).
             </span>
             <div className="row">
               <button type="button" className="btn inv" onClick={async () => {

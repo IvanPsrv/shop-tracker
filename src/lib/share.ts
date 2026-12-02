@@ -1,6 +1,6 @@
-import { CHECK_KEYS, CHECK_LABELS, type Day, type DayMap, type Settings, liveDay } from './model';
+import { type Day, type DayMap, type Settings, VVL_ID, count, goal, hasCat, liveDay } from './model';
 import { dayProv, monthStats, tickets } from './calc';
-import { fmtDayLong, fmtMonth, monthKeys, monthOf } from './dates';
+import { fmtDayLong, fmtMonth, fmtRange, periodKeys, periodOf } from './dates';
 
 const pctStr = (x: number | null) => (x === null ? '–' : `${Math.round(x * 100)} %`);
 const eur = (n: number) => `${Math.round(n * 100) / 100} €`.replace('.', ',');
@@ -8,46 +8,46 @@ const eur = (n: number) => `${Math.round(n * 100) / 100} €`.replace('.', ',');
 export function dayLine(k: string, d: Day | undefined, s: Settings): string {
   if (!d) return `${fmtDayLong(k)}: kein Eintrag`;
   if (d.frei) return `${fmtDayLong(k)}: frei${d.note ? ` · Notiz: ${d.note.replace(/\s+/g, ' ')}` : ''}`;
-  const basics = CHECK_KEYS.map((c) => `${d.checks[c] ? '✓' : '✗'} ${CHECK_LABELS[c]}`).join(', ');
-  const parts = [
-    `NEU ${d.neu} · VVL ${d.vvl} · DSL ${d.dsl} · KV ${d.kv} · Handy ${d.handy} · Sonst. ${d.sonst} → ${tickets(d, s)} Tickets`,
-    `VVL mit Zusatz ${d.vvlplus}`,
-    `Anrufe ${d.anrufe}, Termine ${d.termine}`,
-    `Provision ${eur(dayProv(d, s.rates))}${d.prov === null ? ' (geschätzt)' : ''}`,
-    `Basics: ${basics}`,
-    `Energie ${d.energy ? `${d.energy}/5` : '–'}`,
-  ];
+  const cats = s.cats.map((c) => `${c.label} ${count(d, c.id)}`).join(' · ');
+  const parts = [`${cats} → ${tickets(d, s)} Tickets`];
+  if (hasCat(s, VVL_ID)) parts.push(`VVL mit Zusatz ${d.vvlplus}`);
+  parts.push(`Anrufe ${d.anrufe}, Termine ${d.termine}`);
+  parts.push(`Provision ${eur(dayProv(d, s))}${d.prov === null ? ' (geschätzt)' : ''}`);
+  if (s.basics.length) parts.push(`Basics: ${s.basics.map((b) => `${d.checks[b.id] ? '✓' : '✗'} ${b.label}`).join(', ')}`);
+  parts.push(`Energie ${d.energy ? `${d.energy}/5` : '–'}`);
   if (d.note.trim()) parts.push(`Notiz: ${d.note.trim().replace(/\s+/g, ' ')}`);
   return `${fmtDayLong(k)}: ${parts.join(' · ')}`;
 }
 
+const periodTitle = (ym: string, s: Settings) => { const r = fmtRange(ym, s.periodStart); return `${fmtMonth(ym)}${r ? ` (${r})` : ''}`; };
+
 export function monthLine(ym: string, days: DayMap, s: Settings, today: string): string {
   const m = monthStats(ym, days, s, today);
-  const g = s.goals;
-  const provGoal = [g.provMin > 0 ? `Min ${g.provMin}` : '', g.provMax > 0 ? `Ziel ${g.provMax}` : ''].filter(Boolean).join(' / ');
+  const min = goal(s.goals, 'provMin'), max = goal(s.goals, 'provMax');
+  const provGoal = [min > 0 ? `Min ${min}` : '', max > 0 ? `Ziel ${max}` : ''].filter(Boolean).join(' / ');
   const parts = [
     `Provision ${eur(m.prov)}${provGoal ? ` (${provGoal})` : ''}${m.provForecast !== null ? `, Hochrechnung ≈ ${eur(Math.round(m.provForecast))}` : ''}`,
     ...(m.goals.length ? m.goals.map((r) => `${r.label} ${r.ist}/${r.ziel}${r.behind ? ' (hinter Soll)' : ''}`) : [`Tickets ${m.sums.tickets}`]),
-    `VVL+ ${pctStr(m.vvlPlusQuote)}`,
-    `Anrufe ${m.chain.anrufe} → Termine ${m.chain.termine} → KV ${m.chain.kv}`,
-    `Basics ${m.basics.allFive}/${m.basics.counted} Tage, Doku ${m.basics.doku}/${m.basics.counted}`,
   ];
-  return `Monat ${fmtMonth(ym)} (Soll ${Math.round(m.plan.fraction * 100)} %, ${m.plan.elapsed}/${m.plan.planned} Arbeitstage): ${parts.join(' · ')}`;
+  if (hasCat(s, VVL_ID)) parts.push(`VVL+ ${pctStr(m.vvlPlusQuote)}`);
+  parts.push(`Anrufe ${m.chain.anrufe} → Termine ${m.chain.termine}${s.cats.some((c) => c.id === 'kv') ? ` → KV ${m.chain.kv}` : ''}`);
+  if (s.basics.length) parts.push(`Basics ${m.basics.allDone}/${m.basics.counted} Tage komplett`);
+  return `Monat ${periodTitle(ym, s)} (Soll ${Math.round(m.plan.fraction * 100)} %, ${m.plan.elapsed}/${m.plan.planned} Arbeitstage): ${parts.join(' · ')}`;
 }
 
 export const dayShareText = (k: string, days: DayMap, s: Settings, today: string) =>
-  `${dayLine(k, liveDay(days[k]), s)}\n${monthLine(monthOf(k), days, s, today)}`;
+  `${dayLine(k, liveDay(days[k]), s)}\n${monthLine(periodOf(k, s.periodStart), days, s, today)}`;
 
 export function monthShareText(ym: string, days: DayMap, s: Settings, today: string) {
-  const lines = monthKeys(ym).filter((k) => liveDay(days[k])).map((k) => dayLine(k, liveDay(days[k]), s));
-  return [`Shop-Tracker ${fmtMonth(ym)}`, ...lines, '', monthLine(ym, days, s, today)].join('\n');
+  const lines = periodKeys(ym, s.periodStart).filter((k) => liveDay(days[k])).map((k) => dayLine(k, liveDay(days[k]), s));
+  return [`Shop-Tracker ${periodTitle(ym, s)}`, ...lines, '', monthLine(ym, days, s, today)].join('\n');
 }
 
 /** Text für einen KI-Chat (z. B. Claude): Zahlen + Bitte um konkretes Coaching. Enthält keine Kundendaten. */
 export function coachText(ym: string, days: DayMap, s: Settings, today: string) {
   return [
-    'Du bist mein Verkaufscoach. Ich arbeite im B2C-Verkauf in einem Mobilfunk-Shop (vor allem Vertragsverlängerungen, dazu Neuverträge, DSL, Handys und Rückruf-Kunden).',
-    'Analysiere meine Zahlen kurz: Wo liege ich hinter Soll, was ist mein größter Hebel (z. B. VVL mit Zusatz, Rückruf-Quote), und gib mir 3 konkrete Tipps für morgen.',
+    `Du bist mein Verkaufscoach. Ich arbeite im Verkauf in einem Shop. Meine Abschluss-Kategorien: ${s.cats.map((c) => c.label).join(', ')}.`,
+    'Analysiere meine Zahlen kurz: Wo liege ich hinter Soll, was ist mein größter Hebel, und gib mir 3 konkrete Tipps für morgen.',
     '',
     monthShareText(ym, days, s, today),
   ].join('\n');

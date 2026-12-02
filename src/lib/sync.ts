@@ -1,17 +1,17 @@
-import { CHECK_KEYS, type DayMap, type Settings, liveDay } from './model';
+import { type DayMap, type Settings, count, liveDay } from './model';
 import { dayProv, tickets } from './calc';
 
-/** Zeile fürs Google Sheet (Upsert per Datum). */
+/** Zeile fürs Google Sheet (Upsert per Datum). Spalten = Kategorie-/Basic-ids, neue werden im Sheet ergänzt. */
 export function syncRow(k: string, days: DayMap, s: Settings) {
   const r = days[k];
   const d = liveDay(r);
   if (!d) return { datum: k, geloescht: true, ts: r?.ts ?? Date.now() };
   return {
     datum: k, ts: d.ts, frei: d.frei,
-    neu: d.neu, vvl: d.vvl, dsl: d.dsl, kv: d.kv, handy: d.handy, sonst: d.sonst,
+    ...Object.fromEntries(s.cats.map((c) => [c.id, count(d, c.id)])),
     tickets: tickets(d, s), vvlplus: d.vvlplus, anrufe: d.anrufe, termine: d.termine,
-    prov_report: d.prov, provision: dayProv(d, s.rates),
-    ...Object.fromEntries(CHECK_KEYS.map((c) => [c, d.checks[c]])),
+    prov_report: d.prov, provision: dayProv(d, s),
+    ...Object.fromEntries(s.basics.map((b) => [b.id, !!d.checks[b.id]])),
     energie: d.energy, notiz: d.note,
   };
 }

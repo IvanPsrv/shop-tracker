@@ -27,10 +27,29 @@ describe('Team-Vorlage', () => {
     expect(s.goals.tickets).toBe(0);
     expect(s.goals.neu).toBe(0);
     expect(s.rates.neu).toBe(5);
-    expect(s.kvTicket).toBe(true);
+    expect(s.cats.every((c) => c.ticket)).toBe(true); // k: 'ja' ist kein false
     expect(s.sat).toBe(false);
     expect(s.free).toBe(6);
     expect(s.vvlPlus).toBe(100);
     expect(s.bonus).toBe(0);
+  });
+});
+
+describe('Team-Vorlage mit Kategorien', () => {
+  it('Roundtrip mit eigenen Kategorien, Umlauten, Basics, Bundesland, Zeitraum', () => {
+    const s = { ...testSettings(), state: 'BY' as const, periodStart: 26,
+      cats: [{ id: 'c_zubehoer', label: 'Zubehör', ticket: false }, { id: 'vvl', label: 'VVL', ticket: true }],
+      basics: [{ id: 'b_kasse', label: 'Kasse gezählt' }] };
+    expect(decodeTemplate(encodeTemplate(s))).toEqual(s);
+  });
+  it('alter Code (ohne Kategorien) ergibt die bisherigen Kategorien', () => {
+    const old = 'ST1.' + btoa(JSON.stringify({ g: { tickets: 200, kv: 30 }, r: { neu: 10 }, k: false, s: true, f: 1, v: 33, b: 200 })).replace(/=+$/, '');
+    const s = decodeTemplate(old);
+    expect(s.cats.map((c) => c.label)).toEqual(['NEU', 'VVL', 'DSL', 'KV', 'Handy', 'Sonstige']);
+    expect(s.cats.find((c) => c.id === 'kv')!.ticket).toBe(false);
+    expect(s.basics).toHaveLength(5);
+    expect(s.state).toBe('NI');
+    expect(s.periodStart).toBe(1);
+    expect(s.goals.tickets).toBe(200);
   });
 });

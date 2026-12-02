@@ -4,7 +4,7 @@ import { type Settings, defaultSettings } from '../lib/model';
 import { decodeTemplate } from '../lib/template';
 import { needsInstallHint } from '../lib/platform';
 import { InstallHint, Section } from '../components';
-import { GoalFields, RateFields, RuleFields } from './fields';
+import { BasicEditor, CatEditor, GoalFields, RateFields, RuleFields } from './fields';
 
 /** Ersteinrichtung: eigene Zielvereinbarung eintragen oder Team-Vorlage übernehmen. */
 export function Setup({ store }: { store: Store }) {
@@ -45,13 +45,21 @@ export function Setup({ store }: { store: Store }) {
         {msg && <p className="small strong">{msg}</p>}
       </Section>
 
+      <Section title="Was verkaufst du?">
+        <p className="small muted">Deine Abschluss-Kategorien. Passt schon? Dann einfach weiter. Umbenennen, löschen oder ergänzen geht auch später.</p>
+        <CatEditor cats={s.cats} basics={s.basics} onChange={(cats) => setS({ ...s, cats })} />
+      </Section>
+
       <Section title="Deine Monatsziele">
         <p className="small muted">Aus deiner Zielvereinbarung. 0 oder leer = kein Ziel.</p>
-        <GoalFields goals={s.goals} onChange={(goals) => setS({ ...s, goals })} />
+        <GoalFields goals={s.goals} cats={s.cats} onChange={(goals) => setS({ ...s, goals })} />
       </Section>
       <Section title="Provision pro Abschluss">
         <p className="small muted">Für die Schätzung, solange du keinen Wert aus dem Live-Report einträgst.</p>
-        <RateFields rates={s.rates} onChange={(rates) => setS({ ...s, rates })} />
+        <RateFields rates={s.rates} cats={s.cats} onChange={(rates) => setS({ ...s, rates })} />
+      </Section>
+      <Section title="Basics (tägliche Checkliste)">
+        <BasicEditor basics={s.basics} cats={s.cats} onChange={(basics) => setS({ ...s, basics })} />
       </Section>
       <Section title="Regeln">
         <RuleFields s={s} onChange={(p) => setS({ ...s, ...p })} />

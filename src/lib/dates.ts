@@ -53,13 +53,27 @@ export function easter(y: number): string {
   return toKey(y, month, day);
 }
 
-const holidayCache = new Map<number, Map<string, string>>();
-/** Gesetzliche Feiertage Niedersachsen */
-export function holidaysNI(y: number): Map<string, string> {
-  const hit = holidayCache.get(y);
+export const STATES = {
+  BW: 'Baden-Württemberg', BY: 'Bayern', BE: 'Berlin', BB: 'Brandenburg', HB: 'Bremen', HH: 'Hamburg',
+  HE: 'Hessen', MV: 'Mecklenburg-Vorpommern', NI: 'Niedersachsen', NW: 'Nordrhein-Westfalen',
+  RP: 'Rheinland-Pfalz', SL: 'Saarland', SN: 'Sachsen', ST: 'Sachsen-Anhalt', SH: 'Schleswig-Holstein', TH: 'Thüringen',
+} as const;
+export type StateCode = keyof typeof STATES;
+export const isStateCode = (x: unknown): x is StateCode => typeof x === 'string' && Object.prototype.hasOwnProperty.call(STATES, x);
+
+const holidayCache = new Map<string, Map<string, string>>();
+/**
+ * Landesweite gesetzliche Feiertage eines Bundeslandes.
+ * Nur regional geltende Feiertage (z. B. Mariä Himmelfahrt in Teilen Bayerns, Augsburger Friedensfest,
+ * Fronleichnam in Teilen Sachsens/Thüringens) sind nicht enthalten.
+ */
+export function holidaysFor(y: number, state: StateCode): Map<string, string> {
+  const ck = `${y}-${state}`;
+  const hit = holidayCache.get(ck);
   if (hit) return hit;
   const e = easter(y);
-  const map = new Map<string, string>([
+  const in_ = (...codes: StateCode[]) => codes.includes(state);
+  const list: [string, string][] = [
     [toKey(y, 1, 1), 'Neujahr'],
     [addDays(e, -2), 'Karfreitag'],
     [addDays(e, 1), 'Ostermontag'],
@@ -67,20 +81,53 @@ export function holidaysNI(y: number): Map<string, string> {
     [addDays(e, 39), 'Christi Himmelfahrt'],
     [addDays(e, 50), 'Pfingstmontag'],
     [toKey(y, 10, 3), 'Tag der Deutschen Einheit'],
-    [toKey(y, 10, 31), 'Reformationstag'],
     [toKey(y, 12, 25), '1. Weihnachtstag'],
     [toKey(y, 12, 26), '2. Weihnachtstag'],
-  ]);
-  holidayCache.set(y, map);
+  ];
+  if (in_('BW', 'BY', 'ST')) list.push([toKey(y, 1, 6), 'Heilige Drei Könige']);
+  if ((state === 'BE' && y >= 2019) || (state === 'MV' && y >= 2023)) list.push([toKey(y, 3, 8), 'Frauentag']);
+  if (state === 'BE' && (y === 2020 || y === 2025)) list.push([toKey(y, 5, 8), 'Tag der Befreiung']);
+  if (in_('BW', 'BY', 'HE', 'NW', 'RP', 'SL')) list.push([addDays(e, 60), 'Fronleichnam']);
+  if (state === 'SL') list.push([toKey(y, 8, 15), 'Mariä Himmelfahrt']);
+  if (state === 'TH' && y >= 2019) list.push([toKey(y, 9, 20), 'Weltkindertag']);
+  if (in_('BB', 'MV', 'SN', 'ST', 'TH') || (in_('HB', 'HH', 'NI', 'SH') && y >= 2018) || y === 2017) list.push([toKey(y, 10, 31), 'Reformationstag']);
+  if (in_('BW', 'BY', 'NW', 'RP', 'SL')) list.push([toKey(y, 11, 1), 'Allerheiligen']);
+  if (state === 'SN') {
+    const n22 = toKey(y, 11, 22);
+    list.push([addDays(n22, -((dow(n22) - 3 + 7) % 7)), 'Buß- und Bettag']);
+  }
+  const map = new Map(list);
+  holidayCache.set(ck, map);
   return map;
 }
-export const holidayName = (k: string) => holidaysNI(parseKey(k).y).get(k);
+export const holidaysNI = (y: number) => holidaysFor(y, 'NI');
+export const holidayName = (k: string, state: StateCode) => holidaysFor(parseKey(k).y, state).get(k);
 
 /** Mo–Sa (bzw. Mo–Fr) – ohne Feiertagsprüfung */
 export const isShopWeekday = (k: string, sat: boolean) => { const w = dow(k); return w >= 1 && w <= (sat ? 6 : 5); };
-export const isWorkday = (k: string, sat: boolean) => isShopWeekday(k, sat) && !holidayName(k);
+export const isWorkday = (k: string, sat: boolean, state: StateCode) => isShopWeekday(k, sat) && !holidayName(k, state);
 
-export interface PlanOpts { sat: boolean; free: number }
+/**
+ * Abrechnungszeitraum: Mit Starttag 1 ist es der Kalendermonat. Mit Starttag n > 1 läuft der Zeitraum „ym“
+ * vom n. des Vormonats bis zum (n−1). von ym (z. B. Start 26: Dezember = 26.11.–25.12.).
+ */
+export function periodRange(ym: string, start = 1): [string, string] {
+  if (start <= 1) return [`${ym}-01`, `${ym}-${pad(daysInMonth(ym))}`];
+  return [`${addMonths(ym, -1)}-${pad(start)}`, `${ym}-${pad(start - 1)}`];
+}
+export function periodKeys(ym: string, start = 1): string[] {
+  const [a, b] = periodRange(ym, start);
+  const out: string[] = [];
+  for (let k = a; k <= b; k = addDays(k, 1)) out.push(k);
+  return out;
+}
+/** Zu welchem Abrechnungszeitraum gehört der Tag? */
+export const periodOf = (k: string, start = 1) => (start > 1 && parseKey(k).d >= start ? addMonths(monthOf(k), 1) : monthOf(k));
+const short = (k: string) => { const { m, d } = parseKey(k); return `${pad(d)}.${pad(m)}.`; };
+/** „26.11.–25.12.“ oder '' beim Kalendermonat */
+export const fmtRange = (ym: string, start = 1) => { if (start <= 1) return ''; const [a, b] = periodRange(ym, start); return `${short(a)}–${short(b)}`; };
+
+export interface PlanOpts { sat: boolean; free: number; state: StateCode; periodStart?: number }
 export interface WeekSeg { keys: string[]; shopDays: number; workdays: number; quota: number; marked: number; planned: number; elapsed: number }
 export interface MonthPlan {
   /** Mo–Sa ohne Feiertage */
@@ -99,7 +146,7 @@ export interface MonthPlan {
 }
 
 /**
- * Arbeitstage eines Monats.
+ * Arbeitstage eines Monats bzw. Abrechnungszeitraums.
  * Pro Kalenderwoche (Mo–So, beschnitten auf den Monat) wird ein Freie-Tage-Kontingent abgezogen:
  * round(free × Shop-Wochentage der Teilwoche ÷ 6 (bzw. 5)), höchstens so viele wie Arbeitstage.
  * Als „frei“ markierte Arbeitstage verbrauchen dieses Kontingent; mehr markierte Tage ziehen zusätzlich ab.
@@ -108,7 +155,7 @@ export interface MonthPlan {
 export function monthPlan(ym: string, opts: PlanOpts, freiKeys: Set<string>, today: string): MonthPlan {
   const weeks: WeekSeg[] = [];
   let cur: string[] = [];
-  for (const k of monthKeys(ym)) {
+  for (const k of periodKeys(ym, opts.periodStart)) {
     cur.push(k);
     if (dow(k) === 0) { weeks.push(seg(cur)); cur = []; }
   }
@@ -117,7 +164,7 @@ export function monthPlan(ym: string, opts: PlanOpts, freiKeys: Set<string>, tod
   function seg(keys: string[]): WeekSeg {
     const fullWeek = opts.sat ? 6 : 5;
     const shopDays = keys.filter((k) => isShopWeekday(k, opts.sat)).length;
-    const work = keys.filter((k) => isWorkday(k, opts.sat));
+    const work = keys.filter((k) => isWorkday(k, opts.sat, opts.state));
     const quota = Math.min(work.length, Math.round((Math.max(0, opts.free) * shopDays) / fullWeek));
     const marked = work.filter((k) => freiKeys.has(k)).length;
     const planned = work.length - Math.min(work.length, Math.max(quota, marked));
