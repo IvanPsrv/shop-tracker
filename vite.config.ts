@@ -3,13 +3,16 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // Relative base: funktioniert auf GitHub Pages (/repo/) und Vercel (/) ohne Anpassung.
+const stamp = new Date().toLocaleString('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' });
+
 export default defineConfig({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(stamp) },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      injectRegister: false,
       includeAssets: ['apple-touch-icon.png', 'icon.svg'],
       manifest: {
         name: 'Shop-Tracker',
@@ -28,7 +31,7 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], navigateFallback: 'index.html' },
+      workbox: { clientsClaim: true, skipWaiting: true, cleanupOutdatedCaches: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], navigateFallback: 'index.html' },
     }),
   ],
   test: { environment: 'node', include: ['src/test/**/*.test.ts'] },

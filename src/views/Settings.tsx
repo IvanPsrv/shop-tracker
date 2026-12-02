@@ -150,6 +150,7 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
           Alle Daten liegen nur auf diesem Gerät (IndexedDB). Es gibt kein Konto und keinen Server. Niemand außer dir sieht deine Zahlen, auch nicht Shopleitung oder Firma, außer du teilst sie selbst
           (Chat-Text, Backup, optionaler Google-Sync in dein eigenes Sheet). Kein Tracking. Bitte keine Kundendaten eintragen: keine Namen, Nummern oder Adressen.
         </p>
+        <p className="small muted">Version vom {__APP_VERSION__}</p>
       </Section>
     </div>
   );
