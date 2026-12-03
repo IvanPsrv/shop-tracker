@@ -14,7 +14,8 @@ import { fmtEur, fmtH } from '../components';
 const WD_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const eur0 = (n: number) => fmtEur(Math.round(n));
 
-interface Pop { id: string; n: number; txt: string }
+interface Pop { id: string; n: number; txt: string; neg: boolean }
+type Act = 'anrufe' | 'termine' | 'vvlplus';
 
 export function Today({ store, openDay }: { store: Store; openDay: (k: string) => void }) {
   const { days, today } = store;
@@ -32,31 +33,44 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
     return unlocked && push > 0 ? push : s.rates[cat.id] ?? 0;
   };
 
-  const add = (id: string, label: string, euro: number, delta = 1) => {
-    haptic();
+  const sign = (delta: number) => (delta > 0 ? '+1' : '−1');
+  const pop = (id: string, delta: number, euro: number) => {
     const n = Date.now() + Math.random();
-    if (delta > 0) {
-      setPops((p) => [...p, { id, n, txt: euro > 0 ? `+${fmtEur(euro)}` : '+1' }]);
-      setTimeout(() => setPops((p) => p.filter((x) => x.n !== n)), 900);
-    }
-    void store.bump(today, (x) => ({ ...x, cnt: { ...x.cnt, [id]: Math.max(0, (x.cnt[id] ?? 0) + delta) } }), delta < 0);
-    if (delta > 0) store.toast(`+1 ${label}`, { label: 'Rückgängig', run: () => add(id, label, 0, -1) });
+    const txt = euro > 0 ? `${delta > 0 ? '+' : '−'}${fmtEur(euro)}` : sign(delta);
+    setPops((p) => [...p, { id, n, txt, neg: delta < 0 }]);
+    setTimeout(() => setPops((p) => p.filter((x) => x.n !== n)), 900);
   };
-  const addAct = (k: 'anrufe' | 'termine' | 'vvlplus', label: string) => {
+  /** Zähler ±1. Nur Plus kann eine Feier auslösen; Rückgängig läuft still. */
+  const change = (id: string, label: string, euro: number, delta: number, undoable = true) => {
     haptic();
-    void store.bump(today, (x) => ({ ...x, [k]: x[k] + 1 }), true);
-    store.toast(`+1 ${label}`, { label: 'Rückgängig', run: () => { void store.bump(today, (x) => ({ ...x, [k]: Math.max(0, x[k] - 1) }), true); } });
+    if (undoable) pop(id, delta, euro);
+    void store.bump(today, (x) => ({ ...x, cnt: { ...x.cnt, [id]: Math.max(0, (x.cnt[id] ?? 0) + delta) } }), delta < 0 || !undoable);
+    if (undoable) store.toast(`${sign(delta)} ${label}`, { label: 'Rückgängig', run: () => change(id, label, euro, -delta, false) });
+  };
+  const changeAct = (k: Act, label: string, delta: number, undoable = true) => {
+    haptic();
+    if (undoable) pop(k, delta, 0);
+    void store.bump(today, (x) => ({ ...x, [k]: Math.max(0, x[k] + delta) }), true);
+    if (undoable) store.toast(`${sign(delta)} ${label}`, { label: 'Rückgängig', run: () => changeAct(k, label, -delta, false) });
   };
 
-  const tile = (id: string, label: string, value: number, euro: number, sub?: ReactNode, done?: boolean) => (
-    <button type="button" key={id} className={`qt${done ? ' done' : ''}`} onClick={() => add(id, label, euro)} aria-label={`${label} plus 1`}>
-      <span className="qt-label">{label}</span>
-      <span className="qt-count num" key={value}>{value}</span>
-      {sub && <span className="qt-sub">{sub}</span>}
-      <span className="qt-plus" aria-hidden="true">+</span>
-      {pops.filter((p) => p.id === id).map((p) => <span key={p.n} className="pop num">{p.txt}</span>)}
-    </button>
+  const tile = (id: string, label: string, value: number, step: (delta: number) => void, o: { sub?: ReactNode; done?: boolean; small?: boolean } = {}) => (
+    <div key={id} className={`qt-wrap${o.small ? ' small' : ''}`}>
+      <button type="button" className={`qt${o.done ? ' done' : ''}${o.small ? ' small' : ''}`} onClick={() => step(1)} aria-label={`${label} plus 1`}>
+        <span className="qt-label">{label}</span>
+        <span className="qt-count num" key={value}>{value}</span>
+        {o.sub && <span className="qt-sub">{o.sub}</span>}
+        <span className="qt-plus" aria-hidden="true">+</span>
+        {pops.filter((p) => p.id === id).map((p) => <span key={p.n} className={`pop num${p.neg ? ' neg' : ''}`}>{p.txt}</span>)}
+      </button>
+      <button type="button" className="qt-minus" onClick={() => step(-1)} disabled={value <= 0} aria-label={`${label} minus 1`}>
+        <span aria-hidden="true">−</span>
+      </button>
+    </div>
   );
+  const catTile = (id: string, label: string, value: number, euro: number, sub?: ReactNode, done?: boolean) =>
+    tile(id, label, value, (delta) => change(id, label, euro, delta), { sub, done });
+  const actTile = (k: Act, label: string, short: string) => tile(k, label, d[k], (delta) => changeAct(k, short, delta), { small: true });
   const monthSub = (cat: Category) => {
     const ist = m.sums.cnt[cat.id] ?? 0, ziel = goal(s.goals, cat.id);
     if (!ziel) return <>Monat {ist}</>;
@@ -124,7 +138,7 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
         <>
           {groups.map((g, i) => Array.isArray(g) ? (
             <div className="qgrid" key={`g${i}`}>
-              {g.map((cat) => tile(cat.id, cat.label, catCount(d, cat), euroFor(cat), monthSub(cat), goal(s.goals, cat.id) > 0 && (m.sums.cnt[cat.id] ?? 0) >= goal(s.goals, cat.id)))}
+              {g.map((cat) => catTile(cat.id, cat.label, catCount(d, cat), euroFor(cat), monthSub(cat), goal(s.goals, cat.id) > 0 && (m.sums.cnt[cat.id] ?? 0) >= goal(s.goals, cat.id)))}
             </div>
           ) : (
             <section className="qgroup" key={g.id}>
@@ -133,16 +147,16 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
                 <span className="muted"><span className="num strong">{catCount(d, g)}</span> heute · {monthSub(g)}</span>
               </div>
               <div className="qgrid">
-                {g.tariffs!.map((t) => tile(t.id, t.label, count(d, t.id), euroFor(g)))}
-                {count(d, g.id) > 0 && tile(g.id, `${g.label} (ohne Tarif)`, count(d, g.id), euroFor(g))}
+                {g.tariffs!.map((t) => catTile(t.id, t.label, count(d, t.id), euroFor(g)))}
+                {count(d, g.id) > 0 && catTile(g.id, `${g.label} (ohne Tarif)`, count(d, g.id), euroFor(g))}
               </div>
             </section>
           ))}
 
           <div className="qgrid three">
-            <button type="button" className="qt small" onClick={() => addAct('anrufe', 'Anruf')}><span className="qt-label">Anrufe</span><span className="qt-count num" key={d.anrufe}>{d.anrufe}</span></button>
-            <button type="button" className="qt small" onClick={() => addAct('termine', 'Termin')}><span className="qt-label">Termine</span><span className="qt-count num" key={d.termine}>{d.termine}</span></button>
-            {hasCat(s, VVL_ID) && <button type="button" className="qt small" onClick={() => addAct('vvlplus', 'VVL mit Zusatz')}><span className="qt-label">VVL+</span><span className="qt-count num" key={d.vvlplus}>{d.vvlplus}</span></button>}
+            {actTile('anrufe', 'Anrufe', 'Anruf')}
+            {actTile('termine', 'Termine', 'Termin')}
+            {hasCat(s, VVL_ID) && actTile('vvlplus', 'VVL+', 'VVL mit Zusatz')}
           </div>
 
           {s.basics.length > 0 && (
@@ -173,7 +187,7 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
         <button type="button" className="btn" onClick={() => openDay(today)}>Details & Korrektur</button>
         <button type="button" className="btn ghost" onClick={async () => store.toast((await copyText(dayShareText(today, days, s, today))) ? 'Tagesstand kopiert' : 'Kopieren fehlgeschlagen')}>Für Chat kopieren</button>
       </div>
-      <p className="small muted center">Tippen = +1 · Vertippt? „Rückgängig“ unten oder „Details & Korrektur“</p>
+      <p className="small muted center">Kachel tippen = +1 · „−“ unten rechts = −1 · Vertippt? „Rückgängig“ oder „Details & Korrektur“</p>
     </div>
   );
 }

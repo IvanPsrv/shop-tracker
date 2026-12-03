@@ -279,7 +279,22 @@ h3 { font-size: 13px; font-weight: 800; margin: 14px 0 8px; text-transform: uppe
   touch-action: manipulation; user-select: none; -webkit-user-select: none; transition: transform .08s ease, border-color .2s; overflow: visible;
 }
 .qt.small { min-height: 68px; padding: 10px; }
-.qt-label { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 1.2; padding-right: 26px; }
+.qt-wrap { position: relative; display: grid; }
+.qt-wrap > .qt { width: 100%; }
+.qt-minus {
+  position: absolute; right: 4px; bottom: 4px; width: 44px; height: 44px; padding: 0; border: 0; background: none;
+  display: grid; place-items: center; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.qt-minus span {
+  width: 28px; height: 28px; border-radius: 99px; display: grid; place-items: center; border: 1.5px solid var(--muted);
+  color: var(--fg); background: var(--surface); font-weight: 900; font-size: 18px; line-height: 1; transition: transform .08s ease;
+}
+.qt-minus:active span { transform: scale(.88); background: var(--soft); }
+.qt-minus:disabled { cursor: default; }
+.qt-minus:disabled span { opacity: .25; }
+.qt.small .qt-plus { width: 22px; height: 22px; font-size: 15px; top: 8px; right: 8px; }
+.qt.small .qt-label { padding-right: 24px; }
+.qt-label { font-size: 13px; font-weight: 700; color: var(--muted); line-height: 1.2; padding-right: 30px; }
 .qt-count { font-size: 32px; line-height: 1.05; animation: bump .35s cubic-bezier(.2, 1.6, .4, 1); }
 .qt.small .qt-count { font-size: 24px; }
 .qt-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); margin-top: auto; }
@@ -289,6 +304,7 @@ h3 { font-size: 13px; font-weight: 800; margin: 14px 0 8px; text-transform: uppe
 .mini { display: inline-block; width: 38px; height: 5px; border-radius: 9px; background: var(--soft); overflow: hidden; }
 .mini i { display: block; height: 100%; background: var(--fg); border-radius: 9px; }
 .qt.done .mini i { background: var(--good); }
+.pop.neg { color: var(--red); }
 .pop { position: absolute; right: 12px; top: 34px; font-size: 16px; color: var(--good); pointer-events: none; animation: pop .9s ease-out forwards; }
 @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.28); } 100% { transform: scale(1); } }
 @keyframes pop { 0% { opacity: 0; transform: translateY(6px) scale(.8); } 20% { opacity: 1; transform: translateY(-4px) scale(1.1); } 100% { opacity: 0; transform: translateY(-34px) scale(1); } }

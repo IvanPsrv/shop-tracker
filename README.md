@@ -9,7 +9,7 @@ Es werden keine Kundendaten gespeichert.
 
 ## Funktionen
 
-- **Heute (Startseite):** 1-Tipp-Eingabe: Kachel antippen = +1, mit Haptik, Zähl-Animation und „+X €“-Anzeige. Vertippt? „Rückgängig“ im Hinweis unten.
+- **Heute (Startseite):** 1-Tipp-Eingabe: Kachel antippen = +1, „−“ unten rechts = −1, mit Haptik, Zähl-Animation und „+X €“-Anzeige. Vertippt? „Rückgängig“ im Hinweis unten.
   Darüber der **Live-Coach**: Ring mit Tickets heute gegenüber dem Tagesziel, ein freundlicher Satz, was als Nächstes am meisten bringt, offene Tagesziele als Chips
   und der PUSH-Stand. Dazu Basics zum Abhaken und die Standardschicht mit einem Tipp.
 - **Serie & Rekorde:** Die Serie zählt Arbeitstage in Folge mit erreichtem Ticket-Tagesziel. Freie Tage, Sonn- und Feiertage und nicht erfasste Tage unterbrechen sie nicht.
