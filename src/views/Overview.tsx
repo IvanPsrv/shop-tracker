@@ -5,6 +5,7 @@ import { dayResult, streak } from '../lib/gamify';
 import { MONTHS, WD_SHORT, addDays, addMonths, dow, fmtMonth, fmtRange, parseKey } from '../lib/dates';
 import { KV_ID, VVL_ID, goal, hasCat, liveDay } from '../lib/model';
 import { FORECAST_MIN_DAYS, basicsGaps, bottleneck, kvPipeline, monthStats, tickets } from '../lib/calc';
+import { AMPEL_TEXT, ampelGoal, ampelProv, provAmpelText } from '../lib/status';
 import { copyText } from '../lib/clip';
 import { coachText, monthShareText } from '../lib/share';
 import { Bar, MonthNav, Section, fmt1, fmtEur, fmtH, fmtPct } from '../components';
@@ -28,6 +29,7 @@ export function Overview({ store, month, setMonth, openDay }: { store: Store; mo
   const provDone = hasProvGoal && m.prov >= Math.max(g.provMax, g.provMin);
   const ticketRow = m.goals.find((x) => x.key === 'tickets');
   const bn = m.isCurrent ? bottleneck(m) : null;
+  const provA = ampelProv(m, s);
   const gaps = basicsGaps(month, days, s, today);
   const payMonth = MONTHS[parseKey(`${addMonths(month, 1)}-01`).m - 1];
   const dShort = (k: string) => { const p = parseKey(k); return `${WD_SHORT[dow(k)]} ${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')}.`; };
@@ -74,6 +76,7 @@ export function Overview({ store, month, setMonth, openDay }: { store: Store; mo
         <div className="hero-row">
           <div>
             <div className="muted small0">Provision brutto · Auszahlung im {payMonth}</div>
+            {provA && m.isCurrent && <span className={`kpi-state a-${provA}`}>{provAmpelText(provA, s)}</span>}
             <div className={`hero num${m.provBehind ? ' red' : ''}`}><CountUp value={m.prov} format={(n) => fmtEur(Math.round(n))} /></div>
           </div>
           {hasProvGoal && (
@@ -117,14 +120,14 @@ export function Overview({ store, month, setMonth, openDay }: { store: Store; mo
 
       <Section title="Ziele">
         {m.goals.length === 0 && <p className="small muted">Noch keine Ziele hinterlegt. Unter „Mehr → Ziele & Provision“ eintragen.</p>}
-        {m.goals.map((r) => (
+        {m.goals.map((r) => { const a = m.isCurrent ? ampelGoal(r) : r.ist >= r.ziel ? 'green' : m.plan.elapsed > 0 ? 'red' : undefined; return (
           <div className="goal" key={r.key}>
             <div className="goal-head">
               <span className="goal-label">{r.label}{bn?.row.key === r.key && <span className="badge">Engpass</span>}</span>
-              <span className={`num goal-val${r.behind ? ' red' : r.ist >= r.ziel ? ' good' : ''}`}>{r.ist}<small>/{r.ziel}</small></span>
+              <span className={`num goal-val${a ? ` a-${a}` : ''}`} title={a ? AMPEL_TEXT[a] : undefined}>{r.ist}<small>/{r.ziel}</small></span>
             </div>
-            <Bar value={r.ist} max={Math.max(r.ziel, r.ist)} soll={r.soll} behind={r.behind} done={r.ist >= r.ziel} />
-            <div className={`small${r.behind ? ' red' : ' muted'}`}>
+            <Bar value={r.ist} max={Math.max(r.ziel, r.ist)} soll={r.soll} tone={a} />
+            <div className={`small${a === 'red' ? ' red' : a === 'yellow' ? ' warn' : ' muted'}`}>
               {r.rest > 0 ? `noch ${r.rest}${r.perDay !== null ? ` · ${fmt1(r.perDay)} pro Tag` : ''}` : 'erreicht ✓'}
               {r.behind && ` · Soll ${fmt1(r.soll)}`}
               {r.forecast !== null && r.rest > 0 && (r.forecast < r.ziel
@@ -132,7 +135,7 @@ export function Overview({ store, month, setMonth, openDay }: { store: Store; mo
                 : ` · Prognose ≈ ${Math.round(r.forecast)} ✓`)}
             </div>
           </div>
-        ))}
+        ); })}
       </Section>
 
       {m.hours.days > 0 && (

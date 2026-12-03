@@ -9,13 +9,21 @@ Es werden keine Kundendaten gespeichert.
 
 ## Funktionen
 
-- **Heute (Startseite):** 1-Tipp-Eingabe: Kachel antippen = +1, „−“ unten rechts = −1, mit Haptik, Zähl-Animation und „+X €“-Anzeige. Vertippt? „Rückgängig“ im Hinweis unten.
-  Darüber der **Live-Coach**: Ring mit Tickets heute gegenüber dem Tagesziel, ein freundlicher Satz, was als Nächstes am meisten bringt, offene Tagesziele als Chips
-  und der PUSH-Stand. Dazu Basics zum Abhaken und die Standardschicht mit einem Tipp.
+- **Heute (Startseite):** Jede Kachel hat zwei große Knöpfe für die Einhand-Bedienung: **−1** links, **+1** rechts (breit, mindestens 54 px hoch).
+  Jeder Tipp lässt die Kachel grün (bzw. bei −1 rot) aufleuchten, mit Haptik, Zähl-Animation und „±X €“-Anzeige. Vertippt? „Rückgängig“ im Hinweis unten.
+  Darüber das **Kennzahlen-Cockpit mit Ampel** (grün = im Plan, gelb = knapp, rot = Rückstand): Provision brutto mit Minimum-Marke und „noch X € bis Minimum/Ziel“,
+  der Tagesstand (Tickets heute gegenüber dem Tagesziel, gemessen an der Uhrzeit) und der **Restbedarf bis zu jedem Monatsziel** mit „heute X“.
+  Darunter ein Satz des Coachs, was als Nächstes am meisten bringt, und der **Tages-Impuls**.
 - **VVL mit Option:** Nach jedem VVL-Tipp bietet der Hinweis unten „+ Option“ an – die Options-Quote (z. B. Ziel 1/3) wird so ohne zweiten Weg mitgezählt.
 - **Engpass:** Coach und Monatsansicht zeigen das Ziel, das beim aktuellen Tempo am ehesten verfehlt wird (Prognose unter Ziel = rot).
-- **Prämien-Check:** Ab 16 Uhr (bzw. 1 Stunde vor Schichtende) erscheint der Feierabend-Check mit den offenen Basics. Vergangene Arbeitstage mit
-  offenen Basics oder ganz ohne Eintrag werden auf „Heute“ und unter „Monat → Basics“ gemeldet und lassen sich mit einem Tipp nachtragen.
+- **Feierabend-Check & Prämien-Check:** Großer Haken **„Datenbank-Doku“** (sichert die Prämie, gleicher Basics-Haken wie bisher) plus die übrigen Basics als Chips.
+  Ab 16 Uhr (bzw. 1 Stunde vor Schichtende) rückt der Feierabend-Check direkt unter das Cockpit und ist markiert, solange etwas offen ist.
+  Vergangene Arbeitstage mit offenen Basics oder ganz ohne Eintrag werden auf „Heute“ und unter „Monat → Basics“ gemeldet und lassen sich mit einem Tipp nachtragen.
+- **Live-Report-Übertrag:** Ein Tipp im Feierabend-Check zeigt alle heutigen Zahlen in der Reihenfolge der Kategorien (wie unter „Mehr → Kategorien“ sortiert):
+  pro Kategorie die Summe groß, darunter die Tarife, „ohne Tarif“ und „davon mit Option“. Leere Zeilen sind ausgeblendet (auf Wunsch alle zeigen).
+  Zeile antippen = übertragen ✓. Dazu Tickets gesamt, Provision, Anrufe/Termine, „Kopieren“ als Text und die Umschaltung auf „Monat bis heute“ zum Abgleich.
+- **Tages-Impuls:** Ein kurzer Verkaufs-Tipp passend zum aktuellen Engpass (z. B. DSL, KV, Versicherung, Option), wechselt täglich; antippen zeigt den nächsten.
+  Wird auf dem Gerät aus den eigenen Zahlen gewählt – keine Verbindung nach außen.
 - **Serie & Rekorde:** Die Serie zählt Arbeitstage in Folge mit erreichtem Ticket-Tagesziel. Freie Tage, Sonn- und Feiertage und nicht erfasste Tage unterbrechen sie nicht.
   Unter „Verlauf → Rekorde“ stehen beste Serie, meiste Tickets an einem Tag, beste Tagesprovision und bester Monat.
 - **Meilenstein-Feiern:** Konfetti und Hinweis, wenn Tagesziel, Monatsziel, Provisions-Minimum/-Ziel, PUSH oder ein neuer Tagesrekord erreicht wird
@@ -141,8 +149,12 @@ Beim ersten Start nach dem Update wandelt die App auch die gespeicherten Daten u
 - **Options-Quote** = VVL mit Option ÷ VVL, mit einstellbarer Zielquote (z. B. 33 % für „1/3 mit Option“).
 - **Anrufe pro Tag nötig** = Anrufe pro KV × fehlende KV ÷ verbleibende Arbeitstage.
 - **7-Tage-KV-Fenster** = Termine der letzten 7 Tage × bisherige Erscheinungsquote (KV ÷ Termine, ab 5 Terminen).
+- **Ampel Monatsziele** = Stand gegenüber der Soll-Marke: grün = im Soll oder Ziel erreicht, gelb = höchstens 1 Stück bzw. 15 % des Solls dahinter, rot = weiter dahinter.
+- **Ampel Provision** = grün auf Kurs zum Ziel (Provision ≥ Ziel × Soll-Anteil), gelb auf Kurs zum Minimum, rot darunter.
+- **Ampel Tagesstand** = Tickets heute gegenüber Tagesziel × vergangener Schichtanteil (erfasste Schicht, sonst 10–19 Uhr); gelb bis 2 Tickets bzw. 40 % dahinter.
 
-Die Logik liegt in `src/lib/` (`dates.ts`, `calc.ts`, `importExport.ts`, `template.ts`, `share.ts`), die Tests in `src/test/`.
+Die Logik liegt in `src/lib/` (`dates.ts`, `calc.ts`, `status.ts` für die Ampel, `report.ts` für den Live-Report-Übertrag, `tips.ts` für den Tages-Impuls,
+`importExport.ts`, `template.ts`, `share.ts`), die Tests in `src/test/`.
 
 ## Google-Sheet-Sync (optional)
 

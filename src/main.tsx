@@ -17,4 +17,7 @@ registerSW({
   },
 });
 
+// iOS zeigt den „gedrückt“-Zustand (:active) von Knöpfen nur an, wenn irgendwo ein touchstart-Listener hängt
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
