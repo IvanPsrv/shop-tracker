@@ -88,3 +88,31 @@ describe('Coach', () => {
     expect(c.text).toContain('Bis PUSH fehlen noch: 2 DSL.');
   });
 });
+
+describe('Prämien-Check & Engpass', () => {
+  const s = testSettings();
+  it('meldet Arbeitstage mit offenen Basics und nicht erfasste Tage ab dem ersten Eintrag', async () => {
+    const { basicsGaps } = await import('../lib/calc');
+    const all = Object.fromEntries(s.basics.map((b) => [b.id, true]));
+    const days = {
+      '2026-12-01': day({ vvl: 2, checks: all }),
+      // 02.12. fehlt ganz
+      '2026-12-03': day({ vvl: 1, checks: { ...all, [s.basics[0].id]: false } }),
+      '2026-12-04': day({ frei: true }),
+    };
+    const g = basicsGaps('2026-12', days, s, '2026-12-07');
+    expect(g.map((x) => x.k)).toEqual(['2026-12-02', '2026-12-03', ...(s.sat ? ['2026-12-05'] : [])]);
+    expect(g[0].unrecorded).toBe(true);
+    expect(g[1].missing).toEqual([s.basics[0].label]);
+    // heute zählt noch nicht, vor dem ersten Eintrag auch nicht
+    expect(basicsGaps('2026-12', days, s, '2026-12-01')).toEqual([]);
+  });
+  it('findet das Ziel, das beim aktuellen Tempo am ehesten verfehlt wird', async () => {
+    const { bottleneck, monthStats } = await import('../lib/calc');
+    const days = Object.fromEntries(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map((k) => [k, day({ neu: 1, vvl: 6, kv: 2, dsl: 0 })]));
+    const m = monthStats('2026-12', days, s, '2026-12-07');
+    const b = bottleneck(m);
+    expect(b?.row.key).toBe('dsl');
+    expect(b!.pace).toBeLessThan(1);
+  });
+});

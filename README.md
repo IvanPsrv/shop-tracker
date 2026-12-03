@@ -12,11 +12,15 @@ Es werden keine Kundendaten gespeichert.
 - **Heute (Startseite):** 1-Tipp-Eingabe: Kachel antippen = +1, „−“ unten rechts = −1, mit Haptik, Zähl-Animation und „+X €“-Anzeige. Vertippt? „Rückgängig“ im Hinweis unten.
   Darüber der **Live-Coach**: Ring mit Tickets heute gegenüber dem Tagesziel, ein freundlicher Satz, was als Nächstes am meisten bringt, offene Tagesziele als Chips
   und der PUSH-Stand. Dazu Basics zum Abhaken und die Standardschicht mit einem Tipp.
+- **VVL mit Option:** Nach jedem VVL-Tipp bietet der Hinweis unten „+ Option“ an – die Options-Quote (z. B. Ziel 1/3) wird so ohne zweiten Weg mitgezählt.
+- **Engpass:** Coach und Monatsansicht zeigen das Ziel, das beim aktuellen Tempo am ehesten verfehlt wird (Prognose unter Ziel = rot).
+- **Prämien-Check:** Ab 16 Uhr (bzw. 1 Stunde vor Schichtende) erscheint der Feierabend-Check mit den offenen Basics. Vergangene Arbeitstage mit
+  offenen Basics oder ganz ohne Eintrag werden auf „Heute“ und unter „Monat → Basics“ gemeldet und lassen sich mit einem Tipp nachtragen.
 - **Serie & Rekorde:** Die Serie zählt Arbeitstage in Folge mit erreichtem Ticket-Tagesziel. Freie Tage, Sonn- und Feiertage und nicht erfasste Tage unterbrechen sie nicht.
   Unter „Verlauf → Rekorde“ stehen beste Serie, meiste Tickets an einem Tag, beste Tagesprovision und bester Monat.
 - **Meilenstein-Feiern:** Konfetti und Hinweis, wenn Tagesziel, Monatsziel, Provisions-Minimum/-Ziel, PUSH oder ein neuer Tagesrekord erreicht wird
   (bei „Bewegung reduzieren“ in iOS ohne Animation).
-- **Tageseintrag mit einer Hand:** Zähler für jede Verkaufs-Kategorie (Standard: NEU, VVL, DSL, KV, Handy, Sonstige) sowie Anrufe, Termine und VVL mit Zusatz. Dazu Provision laut Live-Report, Basics-Checkliste, Energie und Notiz. Gespeichert wird automatisch.
+- **Tageseintrag mit einer Hand:** Zähler für jede Verkaufs-Kategorie (Standard: NEU, VVL, DSL, KV, Handy, Sonstige) sowie Anrufe, Termine und VVL mit Option. Dazu Provision laut Live-Report, Basics-Checkliste, Energie und Notiz. Gespeichert wird automatisch.
 - **Anpassbar (Mehr):** eigene Kategorien (Name, Reihenfolge, „zählt als Ticket“, Ziel und Provisionssatz pro Monat) mit optionalen Tarifen, eigene Basics,
   Bundesland für die Feiertage (alle 16) und Abrechnungszeitraum (z. B. 26. bis 25. statt Kalendermonat).
 - **PUSH:** Höherer Provisionssatz pro Kategorie, sobald alle Kategorie-Ziele des Monats erreicht sind. Die Übersicht zeigt, was noch fehlt,
@@ -25,7 +29,7 @@ Es werden keine Kundendaten gespeichert.
   Stundenkonto gegenüber den Vertragsstunden. Persönlich, nicht Teil der Team-Vorlage.
 - **Tarife:** Unter jeder Kategorie lassen sich einzelne Tarife zählen; die Übersicht zeigt, welche Tarife du wie oft verkaufst.
 - **Tagesziel:** zeigt live, wie viele Tickets, Abschlüsse pro Kategorie und wie viel € heute nötig sind, damit du im Soll bleibst.
-- **Monat:** Provision mit Minimum und Ziel als Ring, Kacheln für Tickets, Serie, PUSH und €/h, Balken der letzten 7 Tage, Soll-Marke nach echten Arbeitstagen (Feiertage des Bundeslands, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
+- **Monat:** Provision mit Minimum und Ziel als Ring und Auszahlungsmonat, Kacheln für Tickets, Serie, PUSH und €/h, Balken der letzten 7 Tage, Soll-Marke nach echten Arbeitstagen (Feiertage des Bundeslands, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
 - **Ziele pro Monat:** Mit dem ersten Eintrag in einem Monat werden dessen Ziele und Provisionssätze festgeschrieben. Spätere Änderungen verändern vergangene Monate nicht mehr.
 - **Tabelle, Wochentags-Auswertung, Chat-Export** („Tagesstand/Monat für Chat kopieren“, „Für KI-Coach kopieren“).
 - **Datensicherung:** JSON-Backup über das Share-Sheet, Import mit Merge nach Zeitstempel und Backup-Erinnerung nach 7 Tagen.
@@ -78,6 +82,10 @@ ebenfalls (Framework „Vite“).
 
 - Speicherung in IndexedDB; beim Start wird `navigator.storage.persist()` angefordert (Status unter „Mehr“).
 - iOS kann Website-Daten trotzdem löschen, etwa wenn Safari-Verlauf und Website-Daten gelöscht werden. Deshalb erinnert ein Banner an ein Backup, wenn das letzte älter als 7 Tage ist.
+- **Speicher-Absicherung:** Abgerissene Datenbank-Verbindungen (iOS nach langer Zeit im Hintergrund) werden automatisch neu geöffnet.
+  Klappt ein Speichern trotzdem nicht, landet der Eintrag in einem Notfall-Zwischenspeicher (localStorage), ein roter Hinweis erscheint,
+  und der Eintrag wird beim nächsten Öffnen automatisch nachgetragen.
+- **Datumswechsel:** Kommt die App aus dem Hintergrund zurück, springt „Heute“ sofort auf das aktuelle Datum; Eingaben landen immer im echten heutigen Tag.
 - **Mehr → JSON-Backup teilen / speichern** öffnet das Share-Sheet („In Dateien sichern“, AirDrop, Mail).
 - **Import:** Datei oder eingefügter Text. Pro Tag gewinnt der neuere Zeitstempel `ts`. Gelöschte Tage bleiben als `{"del":true,"ts":…}`
   erhalten und tauchen beim Import nicht wieder auf. Werte werden geprüft (Zahlen ≥ 0, gültiges Datum), unbekannte Felder ignoriert.
@@ -130,7 +138,7 @@ Beim ersten Start nach dem Update wandelt die App auch die gespeicherten Daten u
 - **Soll-Marke** = vergangene Arbeitstage (vor heute) ÷ geplante Arbeitstage.
 - **Tagesziel** = (Monatsziel − Stand vor diesem Tag) ÷ (heute + verbleibende geplante Arbeitstage), aufgerundet.
 - **Hochrechnung** (ab dem 3. Arbeitstag) = aktueller Stand + Ø pro vergangenem Arbeitstag × noch kommende Arbeitstage.
-- **VVL+-Quote** = VVL mit Zusatz ÷ VVL, mit einstellbarer Zielquote.
+- **Options-Quote** = VVL mit Option ÷ VVL, mit einstellbarer Zielquote (z. B. 33 % für „1/3 mit Option“).
 - **Anrufe pro Tag nötig** = Anrufe pro KV × fehlende KV ÷ verbleibende Arbeitstage.
 - **7-Tage-KV-Fenster** = Termine der letzten 7 Tage × bisherige Erscheinungsquote (KV ÷ Termine, ab 5 Terminen).
 

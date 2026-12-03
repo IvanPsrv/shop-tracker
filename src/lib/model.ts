@@ -7,7 +7,7 @@ export interface Category { id: string; label: string; ticket: boolean; tariffs?
 /** Tägliche Pflicht-Checkliste („Basics“) */
 export interface Basic { id: string; label: string }
 
-/** Kategorien mit Sonderrolle: VVL → Quote „VVL mit Zusatz“, KV → Rückruf-Kette */
+/** Kategorien mit Sonderrolle: VVL → Quote „VVL mit Option“, KV → Rückruf-Kette */
 export const VVL_ID = 'vvl';
 export const KV_ID = 'kv';
 
@@ -52,7 +52,7 @@ export function makeId(prefix: 'c' | 'b' | 't', label: string, taken: Iterable<s
 export const ACTIVITY_KEYS = ['anrufe', 'termine', 'vvlplus'] as const;
 export type ActivityKey = (typeof ACTIVITY_KEYS)[number];
 export const ACTIVITY_LABELS: Record<ActivityKey, string> = {
-  anrufe: 'Anrufe', termine: 'Termine vereinbart', vvlplus: 'VVL mit Zusatz',
+  anrufe: 'Anrufe', termine: 'Termine vereinbart', vvlplus: 'VVL mit Option',
 };
 
 export interface Day {
@@ -105,7 +105,7 @@ export interface Settings {
   rates: Rates;
   sat: boolean;
   free: number;
-  /** Ziel-Quote „VVL mit Zusatz“ in Prozent, 0 = kein Ziel */
+  /** Ziel-Quote „VVL mit Option“ in Prozent, 0 = kein Ziel */
   vvlPlus: number;
   /** Prämie in € für erfüllte Basics, 0 = keine */
   bonus: number;

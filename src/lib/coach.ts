@@ -1,6 +1,6 @@
-import { type DayMap, type Settings, liveDay } from './model';
+import { type DayMap, type Settings, VVL_ID, liveDay } from './model';
 import { holidayName, isWorkday } from './dates';
-import { type MonthStats, dayTargets, monthStats } from './calc';
+import { type MonthStats, bottleneck, dayTargets, monthStats } from './calc';
 import { actualFor } from './gamify';
 
 export type Tone = 'good' | 'go' | 'calm' | 'warn';
@@ -32,6 +32,12 @@ function pushLine(m: MonthStats): string {
   return `Bis PUSH fehlen noch: ${open.map((g) => `${g.ziel - g.ist} ${g.label}`).join(', ')}.`;
 }
 
+/** Hinweis, wenn die Options-Quote bei VVL unter dem Ziel liegt (erst ab 3 VVL im Monat sinnvoll) */
+function optionLine(m: MonthStats, s: Settings): string {
+  if (!m.vvlPlusBehind || m.vvlPlusQuote === null || (m.sums.cnt[VVL_ID] ?? 0) < 3) return '';
+  return `VVL mit Option erst ${Math.round(m.vvlPlusQuote * 100)} % (Ziel ${s.vvlPlus} %) – bei der nächsten VVL Option anbieten.`;
+}
+
 /** Freundliche Tages-Ansage – regelbasiert, offline, ohne Kundendaten. */
 export function coach(k: string, days: DayMap, s: Settings, ym: string, now = new Date()): CoachMsg {
   const d = liveDay(days[k]);
@@ -58,23 +64,30 @@ export function coach(k: string, days: DayMap, s: Settings, ym: string, now = ne
   const ticketRow = m.goals.find((g) => g.key === 'tickets');
   const gap = ticketRow ? Math.round(ticketRow.ist - ticketRow.soll) : 0;
   const push = pushLine(m);
+  const opt = optionLine(m, s);
+  const bn = bottleneck(m);
 
   if (!open.length) {
     const lead = gap > 0 ? `Du bist ${plural(gap, 'Ticket', 'Tickets')} vor Soll.` : 'Jeder weitere Abschluss baut deinen Vorsprung aus.';
-    return { ...out, title: 'Tagesziel geschafft! 🎉', text: [lead, push].filter(Boolean).join(' '), tone: 'good' };
+    return { ...out, title: 'Tagesziel geschafft! 🎉', text: [lead, opt, push].filter(Boolean).join(' '), tone: 'good' };
   }
   const started = items.some((i) => i.have > 0);
   if (!started) {
     const t = tk ? `Heute sind ${plural(tk.need, 'Ticket', 'Tickets')} dran.` : 'Neuer Tag, neue Chance.';
     const behind = gap < 0 ? ` Du liegst ${plural(-gap, 'Ticket', 'Tickets')} hinter Soll – heute holst du auf.` : ' Der erste Abschluss ist der wichtigste.';
-    return { ...out, title: `${greet(now.getHours())}!`, text: t + behind, tone: gap < 0 ? 'warn' : 'go' };
+    const fokus = bn ? ` Fokus: ${bn.row.label} ist dein Engpass im Monat.` : '';
+    return { ...out, title: `${greet(now.getHours())}!`, text: t + behind + fokus, tone: gap < 0 ? 'warn' : 'go' };
   }
-  const lever = focus.find((f) => f.key !== 'tickets' && !f.euro);
-  const leverTxt = lever ? `Am meisten bringt dir jetzt ${lever.label}: noch ${lever.need - lever.have}.` : '';
+  // Hebel: zuerst der Engpass des Monats (wenn heute noch offen), sonst die Kategorie mit dem größten Tagesrest
+  const bnItem = bn ? focus.find((f) => f.key === bn.row.key) : undefined;
+  const lever = bnItem ?? focus.find((f) => f.key !== 'tickets' && !f.euro);
+  const leverTxt = !lever ? '' : bnItem && bn
+    ? `Engpass im Monat: ${lever.label} (${bn.row.ist}/${bn.row.ziel}${bn.row.forecast !== null ? `, Prognose ${Math.round(bn.row.forecast)}` : ''}) – heute noch ${lever.need - lever.have}.`
+    : `Als Nächstes: ${lever.label} – heute noch ${lever.need - lever.have}.`;
   if (tk && tk.have >= tk.need) {
-    return { ...out, title: 'Tickets im Kasten ✓', text: [leverTxt || 'Fast perfekt – nur noch die Provision.', push].filter(Boolean).join(' '), tone: 'good' };
+    return { ...out, title: 'Tickets im Kasten ✓', text: [leverTxt || 'Fast perfekt – nur noch die Provision.', opt, push].filter(Boolean).join(' '), tone: 'good' };
   }
   const left = tk ? tk.need - tk.have : 0;
   const title = tk ? (left <= 2 ? `Nur noch ${plural(left, 'Ticket', 'Tickets')}!` : `Noch ${plural(left, 'Ticket', 'Tickets')} bis zum Tagesziel`) : 'Weiter so!';
-  return { ...out, title, text: [leverTxt || (gap >= 0 ? 'Du liegst im Soll.' : ''), push].filter(Boolean).join(' ') || 'Stark, dranbleiben!', tone: 'go' };
+  return { ...out, title, text: [leverTxt || (gap >= 0 ? 'Du liegst im Soll.' : ''), opt, push].filter(Boolean).join(' ') || 'Stark, dranbleiben!', tone: 'go' };
 }

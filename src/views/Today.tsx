@@ -1,21 +1,28 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import type { Store } from '../App';
-import { type Category, type Day, VVL_ID, catCount, count, dayHours, emptyDay, goal, hasCat, liveDay, pushKey } from '../lib/model';
-import { MONTHS, dow, parseKey } from '../lib/dates';
-import { dayProv, monthStats } from '../lib/calc';
+import { type Category, type Day, VVL_ID, catCount, count, dayHours, emptyDay, findCat, goal, liveDay, pushKey } from '../lib/model';
+import { MONTHS, WD_SHORT, dow, isWorkday, parseKey, todayKey } from '../lib/dates';
+import { basicsGaps, dayProv, monthStats } from '../lib/calc';
 import { coach } from '../lib/coach';
 import { streak } from '../lib/gamify';
 import { haptic } from '../lib/haptics';
 import { copyText } from '../lib/clip';
 import { dayShareText } from '../lib/share';
 import { CountUp, Ring } from '../fx';
-import { fmtEur, fmtH } from '../components';
+import { fmtEur, fmtH, fmtPct } from '../components';
 
 const WD_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const eur0 = (n: number) => fmtEur(Math.round(n));
 
 interface Pop { id: string; n: number; txt: string; neg: boolean }
 type Act = 'anrufe' | 'termine' | 'vvlplus';
+
+/** Ab wann der Feierabend-Check erscheint: 16 Uhr oder 1 Stunde vor Schichtende */
+function eveningNow(now: Date, end: string) {
+  const mins = now.getHours() * 60 + now.getMinutes();
+  if (end) { const [h, m] = end.split(':').map(Number); if (mins >= h * 60 + m - 60) return true; }
+  return mins >= 16 * 60;
+}
 
 export function Today({ store, openDay }: { store: Store; openDay: (k: string) => void }) {
   const { days, today } = store;
@@ -27,6 +34,9 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
   const st = useMemo(() => streak(days, store.ctx, today), [days, store.ctx, today]);
   const [pops, setPops] = useState<Pop[]>([]);
 
+  const gaps = useMemo(() => basicsGaps(ym, days, s, today), [ym, days, s, today]);
+  const vvlCat = findCat(s, VVL_ID);
+  const vvlIds = new Set(vvlCat ? [vvlCat.id, ...(vvlCat.tariffs ?? []).map((t) => t.id)] : []);
   const unlocked = !!m.push?.unlocked;
   const euroFor = (cat: Category) => {
     const push = s.rates[pushKey(cat.id)] ?? 0;
@@ -41,16 +51,22 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
     setTimeout(() => setPops((p) => p.filter((x) => x.n !== n)), 900);
   };
   /** Zähler ±1. Nur Plus kann eine Feier auslösen; Rückgängig läuft still. */
+  // Immer in den echten heutigen Tag schreiben (auch wenn die Anzeige nach Mitternacht noch nicht umgeschaltet hat)
   const change = (id: string, label: string, euro: number, delta: number, undoable = true) => {
     haptic();
+    const k = todayKey();
     if (undoable) pop(id, delta, euro);
-    void store.bump(today, (x) => ({ ...x, cnt: { ...x.cnt, [id]: Math.max(0, (x.cnt[id] ?? 0) + delta) } }), delta < 0 || !undoable);
-    if (undoable) store.toast(`${sign(delta)} ${label}`, { label: 'Rückgängig', run: () => change(id, label, euro, -delta, false) });
+    void store.bump(k, (x) => ({ ...x, cnt: { ...x.cnt, [id]: Math.max(0, (x.cnt[id] ?? 0) + delta) } }), delta < 0 || !undoable);
+    if (!undoable) return;
+    const undo = { label: 'Rückgängig', run: () => change(id, label, euro, -delta, false) };
+    // VVL: Option mit einem Tipp gleich dazu erfassen (Quote „VVL mit Option“)
+    if (delta > 0 && vvlIds.has(id)) store.toast(`+1 ${label}`, { label: '+ Option', primary: true, run: () => changeAct('vvlplus', 'VVL mit Option', 1) }, undo);
+    else store.toast(`${sign(delta)} ${label}`, undo);
   };
   const changeAct = (k: Act, label: string, delta: number, undoable = true) => {
     haptic();
     if (undoable) pop(k, delta, 0);
-    void store.bump(today, (x) => ({ ...x, [k]: Math.max(0, x[k] + delta) }), true);
+    void store.bump(todayKey(), (x) => ({ ...x, [k]: Math.max(0, x[k] + delta) }), true);
     if (undoable) store.toast(`${sign(delta)} ${label}`, { label: 'Rückgängig', run: () => changeAct(k, label, -delta, false) });
   };
 
@@ -70,7 +86,26 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
   );
   const catTile = (id: string, label: string, value: number, euro: number, sub?: ReactNode, done?: boolean) =>
     tile(id, label, value, (delta) => change(id, label, euro, delta), { sub, done });
-  const actTile = (k: Act, label: string, short: string) => tile(k, label, d[k], (delta) => changeAct(k, short, delta), { small: true });
+  const actTile = (k: Act, label: string, short: string, sub?: ReactNode) => tile(k, label, d[k], (delta) => changeAct(k, short, delta), { small: true, sub });
+  const optSub = m.vvlPlusQuote !== null && (m.sums.cnt[VVL_ID] ?? 0) > 0
+    ? <span className={m.vvlPlusBehind ? 'red' : m.vvlPlusTarget !== null ? 'good' : undefined}>Monat {fmtPct(m.vvlPlusQuote)}{m.vvlPlusTarget !== null ? ` / ${s.vvlPlus} %` : ''}</span>
+    : undefined;
+
+  // Basics: abends (bzw. 1 h vor Schichtende) als Feierabend-Check nach oben; offene Vortage als Hinweis
+  const toggleCheck = (id: string) => { haptic(); void store.bump(todayKey(), (x) => ({ ...x, checks: { ...x.checks, [id]: !x.checks[id] } }), true); };
+  const basicsOpen = s.basics.filter((b) => !d.checks[b.id]);
+  const evening = !d.frei && isWorkday(today, s.sat, s.state) && basicsOpen.length > 0 && eveningNow(new Date(), d.end || s.hours.end);
+  const lastGap = gaps.length ? gaps[gaps.length - 1] : null;
+  const chips = s.basics.map((b) => {
+    const on = !!d.checks[b.id];
+    return (
+      <button type="button" key={b.id} className={`chip${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggleCheck(b.id)}>
+        {on ? '✓ ' : ''}{b.label}
+      </button>
+    );
+  });
+  const premium = s.bonus > 0 ? ` · ${fmtEur(s.bonus)} Prämie` : '';
+  const short = (k: string) => { const p = parseKey(k); return `${WD_SHORT[dow(k)]} ${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')}.`; };
   const monthSub = (cat: Category) => {
     const ist = m.sums.cnt[cat.id] ?? 0, ziel = goal(s.goals, cat.id);
     if (!ziel) return <>Monat {ist}</>;
@@ -129,6 +164,21 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
         </div>
       </section>
 
+      {lastGap && (
+        <button type="button" className="card gap-hint" onClick={() => openDay(lastGap.k)}>
+          <b>⚠️ {short(lastGap.k)}: {lastGap.unrecorded ? 'nicht erfasst' : lastGap.missing.length === s.basics.length ? 'Basics nicht abgehakt' : `${lastGap.missing.join(', ')} fehlt`}</b>
+          <span>{lastGap.unrecorded ? 'Nachtragen oder als frei markieren' : 'Nachtragen, falls erledigt'}{gaps.length > 1 ? ` · ${gaps.length} Tage offen` : ''}{premium} →</span>
+        </button>
+      )}
+
+      {evening && (
+        <section className="card evening">
+          <div className="evening-head"><b>🛡️ Feierabend-Check</b><span className="muted">{premium.slice(3) || 'Basics'}</span></div>
+          <p className="small">Vor dem Gehen abhaken – noch offen: {basicsOpen.map((b) => b.label).join(', ')}</p>
+          <div className="chips" role="group" aria-label="Basics">{chips}</div>
+        </section>
+      )}
+
       {d.frei ? (
         <section className="card center">
           <p className="big">Frei 🌴</p>
@@ -156,22 +206,10 @@ export function Today({ store, openDay }: { store: Store; openDay: (k: string) =
           <div className="qgrid three">
             {actTile('anrufe', 'Anrufe', 'Anruf')}
             {actTile('termine', 'Termine', 'Termin')}
-            {hasCat(s, VVL_ID) && actTile('vvlplus', 'VVL+', 'VVL mit Zusatz')}
+            {vvlCat && actTile('vvlplus', 'VVL mit Option', 'VVL mit Option', optSub)}
           </div>
 
-          {s.basics.length > 0 && (
-            <div className="chips" role="group" aria-label="Basics">
-              {s.basics.map((b) => {
-                const on = !!d.checks[b.id];
-                return (
-                  <button type="button" key={b.id} className={`chip${on ? ' on' : ''}`} aria-pressed={on}
-                    onClick={() => { haptic(); void store.bump(today, (x) => ({ ...x, checks: { ...x.checks, [b.id]: !x.checks[b.id] } }), true); }}>
-                    {on ? '✓ ' : ''}{b.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {s.basics.length > 0 && !evening && <div className="chips" role="group" aria-label="Basics">{chips}</div>}
 
           {hrs > 0 ? (
             <button type="button" className="chip wide" onClick={() => openDay(today)}>⏱ {d.start}–{d.end} · {fmtH(hrs)} · {fmtEur(Math.round(provToday / hrs))}/h</button>

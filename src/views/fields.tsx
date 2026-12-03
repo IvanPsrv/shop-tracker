@@ -33,7 +33,7 @@ const PERIOD_OPTS = Array.from({ length: 28 }, (_, i) => i + 1);
 export const RuleFields = ({ s, onChange }: { s: Settings; onChange: (p: Partial<Settings>) => void }) => (
   <>
     <div className="grid2">
-      {s.cats.some((c) => c.id === VVL_ID) && <NumField label="VVL+-Ziel in %" int value={s.vvlPlus} onChange={(n) => onChange({ vvlPlus: Math.min(100, n) })} />}
+      {s.cats.some((c) => c.id === VVL_ID) && <NumField label="VVL mit Option: Ziel in %" int value={s.vvlPlus} onChange={(n) => onChange({ vvlPlus: Math.min(100, n) })} />}
       <NumField label="Basics-Prämie €" value={s.bonus} onChange={(n) => onChange({ bonus: n })} />
       <NumField label="Freie Tage pro Woche" int value={s.free} onChange={(n) => onChange({ free: Math.min(6, n) })} />
     </div>
@@ -171,7 +171,7 @@ export const CatEditor = ({ cats, basics, onChange }: { cats: Category[]; basics
         <TariffBlock c={c} taken={allIds} set={set} />
       </>
     )}
-    note={(c) => (c.id === VVL_ID ? 'Grundlage für die Quote „VVL mit Zusatz“' : c.id === KV_ID ? 'Grundlage für die Rückruf-Kette' : undefined)}
+    note={(c) => (c.id === VVL_ID ? 'Grundlage für die Quote „VVL mit Option“' : c.id === KV_ID ? 'Grundlage für die Rückruf-Kette' : undefined)}
   />
   );
 };

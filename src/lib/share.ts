@@ -14,7 +14,7 @@ export function dayLine(k: string, d: Day | undefined, s: Settings): string {
     return `${c.label} ${catCount(d, c)}${parts.length ? ` (${parts.join(', ')})` : ''}`;
   }).join(' · ');
   const parts = [`${cats} → ${tickets(d, s)} Tickets`];
-  if (hasCat(s, VVL_ID)) parts.push(`VVL mit Zusatz ${d.vvlplus}`);
+  if (hasCat(s, VVL_ID)) parts.push(`VVL mit Option ${d.vvlplus}`);
   parts.push(`Anrufe ${d.anrufe}, Termine ${d.termine}`);
   parts.push(`Provision ${eur(dayProv(d, s))}${d.prov === null ? ' (geschätzt)' : ''}`);
   if (s.basics.length) parts.push(`Basics: ${s.basics.map((b) => `${d.checks[b.id] ? '✓' : '✗'} ${b.label}`).join(', ')}`);

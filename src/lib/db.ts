@@ -13,24 +13,37 @@ function open(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('days')) db.createObjectStore('days');
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      // iOS trennt die Verbindung manchmal, wenn die App lange im Hintergrund war → beim nächsten Zugriff neu öffnen
+      db.onclose = () => { dbp = null; };
+      db.onversionchange = () => { db.close(); dbp = null; };
+      resolve(db);
+    };
+    req.onerror = () => { dbp = null; reject(req.error); };
   });
   return dbp;
 }
 
+/** Einmal mit frischer Verbindung wiederholen, falls die alte abgerissen ist. */
+async function retry<T>(fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); }
+  catch { dbp = null; return await fn(); }
+}
+
 function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T> {
-  return open().then((db) => new Promise<T>((resolve, reject) => {
+  return retry(() => open().then((db) => new Promise<T>((resolve, reject) => {
     const t = db.transaction(store, mode);
     const s = t.objectStore(store);
     const r = fn(s);
     t.oncomplete = () => resolve(r ? r.result : (undefined as T));
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
-  }));
+  })));
 }
 
-export async function loadDays(): Promise<DayMap> {
+export const loadDays = () => retry(loadDays0);
+async function loadDays0(): Promise<DayMap> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const out: DayMap = {};
@@ -43,7 +56,8 @@ export async function loadDays(): Promise<DayMap> {
   });
 }
 export const putDay = (k: string, r: DayRecord) => tx('days', 'readwrite', (s) => { s.put(r, k); });
-export async function putDays(map: DayMap) {
+export const putDays = (map: DayMap) => retry(() => putDays0(map));
+async function putDays0(map: DayMap) {
   const db = await open();
   return new Promise<void>((resolve, reject) => {
     const t = db.transaction('days', 'readwrite');
@@ -51,6 +65,7 @@ export async function putDays(map: DayMap) {
     for (const [k, r] of Object.entries(map)) s.put(r, k);
     t.oncomplete = () => resolve();
     t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
   });
 }
 export const getMeta = <T>(k: string) => tx<T | undefined>('meta', 'readonly', (s) => s.get(k) as IDBRequest<T | undefined>);

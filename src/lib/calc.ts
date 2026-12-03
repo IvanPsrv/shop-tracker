@@ -287,3 +287,40 @@ export function weekdayAverages(days: DayMap, sFor: (k: string) => Settings, fil
     return { dow: w, n: a.n, tickets: a.n ? a.t / a.n : 0, prov: a.n ? a.p / a.n : 0, vvlPlusQuote: pct(a.plus, a.vvl), provPerHour: a.h > 0 ? a.hp / a.h : null };
   });
 }
+
+export interface BasicsGap { k: string; missing: string[]; unrecorded: boolean }
+
+/**
+ * Prämien-Check: vergangene Arbeitstage im Zeitraum, an denen nicht alle Basics abgehakt sind –
+ * auch Tage ganz ohne Eintrag (ab dem ersten erfassten Tag). Freie Tage zählen nicht.
+ */
+export function basicsGaps(ym: string, days: DayMap, s: Settings, today: string): BasicsGap[] {
+  if (!s.basics.length) return [];
+  const first = Object.keys(days).filter((k) => liveDay(days[k])).sort()[0];
+  if (!first) return [];
+  const out: BasicsGap[] = [];
+  for (const k of periodKeys(ym, s.periodStart)) {
+    if (k >= today || k < first || !isWorkday(k, s.sat, s.state)) continue;
+    const d = liveDay(days[k]);
+    if (d?.frei) continue;
+    if (!d) { out.push({ k, missing: s.basics.map((b) => b.label), unrecorded: true }); continue; }
+    const missing = s.basics.filter((b) => !d.checks[b.id]).map((b) => b.label);
+    if (missing.length) out.push({ k, missing, unrecorded: false });
+  }
+  return out;
+}
+
+/**
+ * Engpass: das Kategorie-Ziel, das beim aktuellen Tempo am ehesten verfehlt wird.
+ * Tempo = Hochrechnung ÷ Ziel (ab 3 Arbeitstagen), sonst Ist ÷ Soll. Unter 1 = Ziel in Gefahr.
+ */
+export function bottleneck(m: MonthStats): { row: GoalRow; pace: number } | null {
+  let best: { row: GoalRow; pace: number } | null = null;
+  for (const row of m.goals) {
+    if (row.key === 'tickets' || row.rest <= 0) continue;
+    const pace = row.forecast !== null ? row.forecast / row.ziel : row.soll >= 1 ? row.ist / row.soll : null;
+    if (pace === null) continue;
+    if (!best || pace < best.pace) best = { row, pace };
+  }
+  return best && best.pace < 1 ? best : null;
+}

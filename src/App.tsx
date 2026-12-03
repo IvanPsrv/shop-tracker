@@ -9,6 +9,7 @@ import { buildExport, isLegacyDay, isLegacySettings, mergeCfgs, mergeDays, parse
 import { pushRows, syncRow } from './lib/sync';
 import { shareOrDownload } from './lib/clip';
 import { needsInstallHint } from './lib/platform';
+import { addToJournal, dropFromJournal, readJournal } from './lib/journal';
 import { InstallHint } from './components';
 import { Overview } from './views/Overview';
 import { DayEntry } from './views/DayEntry';
@@ -27,7 +28,7 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 const BACKUP_DAYS = 7;
 
-export interface ToastAction { label: string; run: () => void }
+export interface ToastAction { label: string; run: () => void; primary?: boolean }
 
 export interface Store {
   /** Regeln + Ziele/Sätze als Vorgabe für neue Monate */
@@ -58,7 +59,7 @@ export interface Store {
   setSyncUrl: (u: string) => Promise<void>;
   syncAll: () => Promise<string>;
   syncState: string;
-  toast: (msg: string, action?: ToastAction) => void;
+  toast: (msg: string, ...actions: ToastAction[]) => void;
 }
 
 function useWide() {
@@ -89,17 +90,36 @@ export function App() {
   const [party, setParty] = useState<(Celebration & { id: number }) | null>(null);
   const [date, setDate] = useState(today);
   const [month, setMonth] = useState(periodOf(today));
-  const [toastState, setToastState] = useState<{ id: number; msg: string; action?: ToastAction } | null>(null);
+  const [toastState, setToastState] = useState<{ id: number; msg: string; actions: ToastAction[] } | null>(null);
+  const [saveError, setSaveError] = useState(false);
   const wide = useWide();
   const daysRef = useRef(days); daysRef.current = days;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const cfgsRef = useRef(cfgs); cfgsRef.current = cfgs;
   const syncUrlRef = useRef(syncUrl); syncUrlRef.current = syncUrl;
 
-  const toast = useCallback((msg: string, action?: ToastAction) => {
+  const toast = useCallback((msg: string, ...actions: ToastAction[]) => {
     const id = Date.now() + Math.random();
-    setToastState({ id, msg, action });
-    setTimeout(() => setToastState((c) => (c?.id === id ? null : c)), action ? 6000 : 2600);
+    setToastState({ id, msg, actions });
+    setTimeout(() => setToastState((c) => (c?.id === id ? null : c)), actions.length ? 6000 : 2600);
+  }, []);
+
+  /** Tage aus dem Notfall-Zwischenspeicher in IndexedDB nachtragen */
+  const flushJournal = useCallback(async () => {
+    const j = readJournal();
+    const keys = Object.keys(j);
+    if (!keys.length) { setSaveError(false); return true; }
+    const cur = daysRef.current;
+    const todo = Object.fromEntries(keys.filter((k) => !cur[k] || j[k].ts >= cur[k].ts).map((k) => [k, j[k]]));
+    try {
+      await putDays(todo);
+      dropFromJournal(j);
+      setSaveError(false);
+      return true;
+    } catch {
+      setSaveError(true);
+      return false;
+    }
   }, []);
 
   useEffect(() => {
@@ -113,8 +133,16 @@ export function App() {
         for (const [k, r] of Object.entries(d)) if (isLegacyDay(r)) { const x = sanitizeDay(r); if (x) migrated[k] = x; }
         if (Object.keys(migrated).length) await putDays(migrated);
         // Alle Tage im Speicher ins aktuelle Format bringen (neue Felder ergänzen), ohne sie neu zu schreiben.
-        const all: DayMap = {};
-        for (const [k, r] of Object.entries({ ...d, ...migrated })) { const x = sanitizeDay(r); if (x) all[k] = x; }
+        const clean0: DayMap = {};
+        for (const [k, r] of Object.entries({ ...d, ...migrated })) { const x = sanitizeDay(r); if (x) clean0[k] = x; }
+        // Nicht gespeicherte Eingaben aus dem Notfall-Zwischenspeicher übernehmen
+        const pend: DayMap = {};
+        for (const [k, r] of Object.entries(readJournal())) { const x = sanitizeDay(r); if (x) pend[k] = x; }
+        const { merged: all, changed } = mergeDays(clean0, pend);
+        if (changed.length) {
+          try { await putDays(Object.fromEntries(changed.map((k) => [k, all[k]]))); dropFromJournal(pend); }
+          catch { setSaveError(true); }
+        } else if (Object.keys(pend).length) dropFromJournal(pend);
         daysRef.current = all;
         setDays(all);
         if (s) {
@@ -133,10 +161,21 @@ export function App() {
         setError('Speicher (IndexedDB) nicht verfügbar: ' + (e as Error).message);
       }
     })();
-    // „Heute“ aktualisieren, wenn die App über Nacht offen bleibt
-    const t = setInterval(() => setToday(todayKey()), 60_000);
-    return () => clearInterval(t);
-  }, []);
+    // „Heute“ aktualisieren: jede Minute und sofort, wenn die App aus dem Hintergrund zurückkommt
+    // (iOS pausiert Timer im Hintergrund – sonst landet der erste Tipp am Morgen auf gestern).
+    const upd = () => setToday(todayKey());
+    const t = setInterval(upd, 60_000);
+    const vis = () => { if (document.visibilityState === 'visible') { upd(); void flushJournal(); } };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('focus', upd);
+    window.addEventListener('pageshow', upd);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', vis);
+      window.removeEventListener('focus', upd);
+      window.removeEventListener('pageshow', upd);
+    };
+  }, [flushJournal]);
 
   // ---- Google-Sync (optional) ----
   const flushSync = useCallback(async () => {
@@ -197,7 +236,14 @@ export function App() {
     }
     daysRef.current = { ...daysRef.current, [k]: rec };
     setDays(daysRef.current);
-    await putDay(k, rec);
+    try {
+      await putDay(k, rec);
+      dropFromJournal({ [k]: rec });
+    } catch {
+      // Nicht verloren: Notfall-Zwischenspeicher + Hinweis; wird beim nächsten Öffnen nachgetragen
+      addToJournal(k, rec);
+      setSaveError(true);
+    }
     queueSync([k]);
   }, [queueSync, persistCfgs]);
 
@@ -270,9 +316,9 @@ export function App() {
   const toastEl = toastState && (
     <div className="toast" role="status">
       <span>{toastState.msg}</span>
-      {toastState.action && (
-        <button type="button" onClick={() => { toastState.action!.run(); setToastState(null); }}>{toastState.action.label}</button>
-      )}
+      {toastState.actions.map((a) => (
+        <button type="button" key={a.label} className={a.primary ? 'primary' : undefined} onClick={() => { setToastState(null); a.run(); }}>{a.label}</button>
+      ))}
     </div>
   );
 
@@ -287,7 +333,7 @@ export function App() {
       case 'tag': return <DayEntry store={store} date={date} setDate={setDate} />;
       case 'verlauf': return <History store={store} month={month} setMonth={setMonth} openDay={openDay} />;
       case 'einst': return <SettingsView store={store} month={month} />;
-      default: return <Overview store={store} month={month} setMonth={setMonth} />;
+      default: return <Overview store={store} month={month} setMonth={setMonth} openDay={openDay} />;
     }
   };
 
@@ -295,6 +341,12 @@ export function App() {
     <>
       <main className={`app${wide ? ' wide' : ''}`}>
         {needsInstallHint() && <InstallHint />}
+        {saveError && (
+          <div className="banner danger" role="alert">
+            <span>Speichern hat gerade nicht geklappt. Deine Eingaben sind zwischengespeichert.</span>
+            <button type="button" className="btn small inv" onClick={async () => toast((await flushJournal()) ? 'Gespeichert ✓' : 'Noch nicht – bitte App schließen und neu öffnen')}>Erneut speichern</button>
+          </div>
+        )}
         {backupDue && (
           <div className="banner">
             <span>{lastBackup ? `Letztes Backup vor ${Math.floor((Date.now() - lastBackup) / 864e5)} Tagen.` : 'Noch kein Backup.'}</span>

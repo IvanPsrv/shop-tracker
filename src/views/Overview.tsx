@@ -2,14 +2,14 @@ import { type ReactNode, useMemo } from 'react';
 import type { Store } from '../App';
 import { CountUp, Ring } from '../fx';
 import { dayResult, streak } from '../lib/gamify';
-import { WD_SHORT, addDays, addMonths, dow, fmtMonth, fmtRange } from '../lib/dates';
+import { MONTHS, WD_SHORT, addDays, addMonths, dow, fmtMonth, fmtRange, parseKey } from '../lib/dates';
 import { KV_ID, VVL_ID, goal, hasCat, liveDay } from '../lib/model';
-import { FORECAST_MIN_DAYS, kvPipeline, monthStats, tickets } from '../lib/calc';
+import { FORECAST_MIN_DAYS, basicsGaps, bottleneck, kvPipeline, monthStats, tickets } from '../lib/calc';
 import { copyText } from '../lib/clip';
 import { coachText, monthShareText } from '../lib/share';
 import { Bar, MonthNav, Section, fmt1, fmtEur, fmtH, fmtPct } from '../components';
 
-export function Overview({ store, month, setMonth }: { store: Store; month: string; setMonth: (m: string) => void }) {
+export function Overview({ store, month, setMonth, openDay }: { store: Store; month: string; setMonth: (m: string) => void; openDay: (k: string) => void }) {
   const { days, today } = store;
   const s = store.settingsFor(month);
   const m = monthStats(month, days, s, today);
@@ -27,6 +27,10 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
   const fc = m.provForecast;
   const provDone = hasProvGoal && m.prov >= Math.max(g.provMax, g.provMin);
   const ticketRow = m.goals.find((x) => x.key === 'tickets');
+  const bn = m.isCurrent ? bottleneck(m) : null;
+  const gaps = basicsGaps(month, days, s, today);
+  const payMonth = MONTHS[parseKey(`${addMonths(month, 1)}-01`).m - 1];
+  const dShort = (k: string) => { const p = parseKey(k); return `${WD_SHORT[dow(k)]} ${String(p.d).padStart(2, '0')}.${String(p.m).padStart(2, '0')}.`; };
   const st = useMemo(() => streak(days, store.ctx, today), [days, store.ctx, today]);
   const week = useMemo(() => Array.from({ length: 7 }, (_, i) => {
     const k = addDays(today, i - 6);
@@ -69,7 +73,7 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
       <section className={`card herocard${m.provBehind ? ' behind' : provDone ? ' won' : ''}`}>
         <div className="hero-row">
           <div>
-            <div className="muted small0">Provision brutto</div>
+            <div className="muted small0">Provision brutto · Auszahlung im {payMonth}</div>
             <div className={`hero num${m.provBehind ? ' red' : ''}`}><CountUp value={m.prov} format={(n) => fmtEur(Math.round(n))} /></div>
           </div>
           {hasProvGoal && (
@@ -116,14 +120,16 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
         {m.goals.map((r) => (
           <div className="goal" key={r.key}>
             <div className="goal-head">
-              <span className="goal-label">{r.label}</span>
+              <span className="goal-label">{r.label}{bn?.row.key === r.key && <span className="badge">Engpass</span>}</span>
               <span className={`num goal-val${r.behind ? ' red' : r.ist >= r.ziel ? ' good' : ''}`}>{r.ist}<small>/{r.ziel}</small></span>
             </div>
             <Bar value={r.ist} max={Math.max(r.ziel, r.ist)} soll={r.soll} behind={r.behind} done={r.ist >= r.ziel} />
             <div className={`small${r.behind ? ' red' : ' muted'}`}>
               {r.rest > 0 ? `noch ${r.rest}${r.perDay !== null ? ` · ${fmt1(r.perDay)} pro Tag` : ''}` : 'erreicht ✓'}
               {r.behind && ` · Soll ${fmt1(r.soll)}`}
-              {r.forecast !== null && r.rest > 0 && ` · Prognose ≈ ${Math.round(r.forecast)}`}
+              {r.forecast !== null && r.rest > 0 && (r.forecast < r.ziel
+                ? <b className="red"> · Prognose ≈ {Math.round(r.forecast)} von {r.ziel} ⚠</b>
+                : ` · Prognose ≈ ${Math.round(r.forecast)} ✓`)}
             </div>
           </div>
         ))}
@@ -179,7 +185,7 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
       )}
 
       {hasCat(s, VVL_ID) && (
-      <Section title="VVL mit Zusatz" right={<span className={`num strong${m.vvlPlusBehind ? ' red' : ''}`}>{fmtPct(m.vvlPlusQuote)}</span>}>
+      <Section title="VVL mit Option" right={<span className={`num strong${m.vvlPlusBehind ? ' red' : ''}`}>{fmtPct(m.vvlPlusQuote)}</span>}>
         <Bar value={m.sums.vvlplus} max={Math.max(vvlSum, 1)} soll={m.vvlPlusTarget !== null ? vvlSum * m.vvlPlusTarget : undefined} behind={m.vvlPlusBehind} />
         <p className={`small${m.vvlPlusBehind ? ' red' : ' muted'}`}>
           {m.sums.vvlplus} von {vvlSum} VVL
@@ -221,6 +227,20 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
           {s.basics.slice(0, 2).length > 1 && <div><b>{m.basics.perCheck[s.basics[0].id]}/{m.basics.counted}</b><small>{s.basics[0].label}</small></div>}
         </div>
         <p className="small muted">{s.basics.map((b) => `${b.label} ${m.basics.perCheck[b.id]}`).join(' · ')}. Gezählt werden erfasste Arbeitstage, freie Tage nicht.</p>
+        {gaps.length === 0 ? (
+          m.basics.counted > 0 && <p className="small good">Prämie: bisher alle Arbeitstage komplett ✓</p>
+        ) : (
+          <>
+            <p className="small red"><b>Prämie in Gefahr: {gaps.length} {gaps.length === 1 ? 'Arbeitstag' : 'Arbeitstage'} offen.</b> Antippen zum Nachtragen – oder als frei markieren, wenn du nicht im Shop warst.</p>
+            <div className="chips">
+              {gaps.slice(-8).map((x) => (
+                <button type="button" key={x.k} className="chip warn" onClick={() => openDay(x.k)}>
+                  {dShort(x.k)} · {x.unrecorded ? 'nicht erfasst' : x.missing.length === s.basics.length ? 'Basics offen' : x.missing.join(', ')}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </Section>
       )}
 

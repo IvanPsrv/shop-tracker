@@ -120,7 +120,7 @@ describe('Chat-Text', () => {
   it('Tagesstand im gewünschten Format', () => {
     const d = sanitizeDay(v1day) as Day;
     const t = dayShareText('2026-12-02', { '2026-12-02': d }, defaultSettings(), '2026-12-02');
-    expect(t.split('\n')[0]).toBe('Mi 02.12.2026: NEU 1 · VVL 5 · DSL 0 · KV 2 · Handy 1 · Sonstige 0 → 9 Tickets · VVL mit Zusatz 2 · Anrufe 10, Termine 3 · Provision 37 € · Basics: ✓ Doku, ✓ Pünktlich, ✗ Kleidung/Schild, ✓ Reinigung, ✓ Kein Privathandy · Energie 4/5 · Notiz: gut');
+    expect(t.split('\n')[0]).toBe('Mi 02.12.2026: NEU 1 · VVL 5 · DSL 0 · KV 2 · Handy 1 · Sonstige 0 → 9 Tickets · VVL mit Option 2 · Anrufe 10, Termine 3 · Provision 37 € · Basics: ✓ Doku, ✓ Pünktlich, ✗ Kleidung/Schild, ✓ Reinigung, ✓ Kein Privathandy · Energie 4/5 · Notiz: gut');
     expect(t.split('\n')[1]).toMatch(/^Monat Dezember 2026/);
     const withGoals = dayShareText('2026-12-02', { '2026-12-02': d }, testSettings(), '2026-12-02').split('\n')[1];
     expect(withGoals).toContain('Provision 37 € (Min 800 / Ziel 1200)');
