@@ -10,8 +10,11 @@ Es werden keine Kundendaten gespeichert.
 ## Funktionen
 
 - **Tageseintrag mit einer Hand:** Zähler für jede Verkaufs-Kategorie (Standard: NEU, VVL, DSL, KV, Handy, Sonstige) sowie Anrufe, Termine und VVL mit Zusatz. Dazu Provision laut Live-Report, Basics-Checkliste, Energie und Notiz. Gespeichert wird automatisch.
-- **Anpassbar (Mehr):** eigene Kategorien (Name, Reihenfolge, „zählt als Ticket“, Ziel und Provisionssatz pro Monat), eigene Basics,
+- **Anpassbar (Mehr):** eigene Kategorien (Name, Reihenfolge, „zählt als Ticket“, Ziel und Provisionssatz pro Monat) mit optionalen Tarifen, eigene Basics,
   Bundesland für die Feiertage (alle 16) und Abrechnungszeitraum (z. B. 26. bis 25. statt Kalendermonat).
+- **PUSH:** Höherer Provisionssatz pro Kategorie, sobald alle Kategorie-Ziele des Monats erreicht sind. Die Übersicht zeigt, was noch fehlt,
+  und rechnet den PUSH in die Provision ein (wahlweise nur für Abschlüsse über dem Ziel oder für alle Abschlüsse).
+- **Tarife:** Unter jeder Kategorie lassen sich einzelne Tarife zählen; die Übersicht zeigt, welche Tarife du wie oft verkaufst.
 - **Tagesziel:** zeigt live, wie viele Tickets, Abschlüsse pro Kategorie und wie viel € heute nötig sind, damit du im Soll bleibst.
 - **Übersicht:** Provision mit Minimum und Ziel, Soll-Marke nach echten Arbeitstagen (Feiertage des Bundeslands, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
 - **Ziele pro Monat:** Mit dem ersten Eintrag in einem Monat werden dessen Ziele und Provisionssätze festgeschrieben. Spätere Änderungen verändern vergangene Monate nicht mehr.
@@ -88,6 +91,8 @@ ebenfalls (Framework „Vite“).
    "rates":{"neu":0}}}}
 ```
 
+- `cats[].tariffs` (optional): Tarife `{id,label}`; ihre Anzahl steht in `cnt` unter der Tarif-id und zählt zur Kategorie.
+- `rates["push.<id>"]`: PUSH-Satz einer Kategorie; `settings.pushMode`: `above` (nur über dem Ziel) oder `all` (alle Abschlüsse).
 - `cats`: Kategorien mit fester `id` (Kleinbuchstaben, Ziffern, `_`) und frei änderbarem Namen. Die ids `vvl` und `kv` haben Sonderrollen
   (VVL+-Quote, Rückruf-Kette). `days[…].cnt` speichert die Anzahl pro Kategorie-id, `checks` die erledigten Basics.
 - `state`: Bundesland-Kürzel (BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH, TH).
@@ -102,6 +107,8 @@ Beim ersten Start nach dem Update wandelt die App auch die gespeicherten Daten u
 
 - **Tickets** = Summe aller Kategorien, die „zählt als Ticket“ haben.
 - **Provision pro Tag** = Wert laut Live-Report, sonst Anzahl × Provisionssatz.
+- **PUSH** (Monat) = erst wenn alle Kategorien mit Ziel ihr Ziel erreicht haben: (PUSH-Satz − Satz) × Abschlüsse über dem Ziel
+  (bzw. × alle Abschlüsse der Kategorie); wird zur Monats-Provision addiert.
 - **Arbeitstage** = Mo–Sa (oder Mo–Fr) im Abrechnungszeitraum, ohne landesweite Feiertage des gewählten Bundeslands (Ostern wird berechnet), minus freie Tage.
   Nur regional geltende Feiertage (z. B. Mariä Himmelfahrt in Teilen Bayerns) bitte als freien Tag markieren.
   Pro Kalenderwoche wird das Kontingent abgezogen; angebrochene Wochen am Rand des Zeitraums bekommen es anteilig, gerundet:

@@ -1,10 +1,10 @@
-import { type Day, type DayMap, KV_ID, type Settings, VVL_ID, count, goal, hasCat, liveDay } from './model';
+import { type Day, type DayMap, KV_ID, type Settings, VVL_ID, catCount, findCat, goal, hasCat, liveDay, pushKey } from './model';
 import { type MonthPlan, addDays, dow, isWorkday, periodKeys, periodOf, monthPlan } from './dates';
 
-export const tickets = (d: Day, s: Pick<Settings, 'cats'>) => s.cats.reduce((n, c) => n + (c.ticket ? count(d, c.id) : 0), 0);
+export const tickets = (d: Day, s: Pick<Settings, 'cats'>) => s.cats.reduce((n, c) => n + (c.ticket ? catCount(d, c) : 0), 0);
 
 /** Schätzung: Anzahl × Provisionssatz */
-export const estimateProv = (d: Day, s: Pick<Settings, 'cats' | 'rates'>) => s.cats.reduce((n, c) => n + count(d, c.id) * (s.rates[c.id] ?? 0), 0);
+export const estimateProv = (d: Day, s: Pick<Settings, 'cats' | 'rates'>) => s.cats.reduce((n, c) => n + catCount(d, c) * (s.rates[c.id] ?? 0), 0);
 
 /** Report-Wert, sonst Schätzung */
 export const dayProv = (d: Day, s: Pick<Settings, 'cats' | 'rates'>) => (d.prov !== null && d.prov !== undefined ? d.prov : estimateProv(d, s));
@@ -15,14 +15,17 @@ export const checkCount = (d: Day, s: Pick<Settings, 'basics'>) => s.basics.filt
 export const pct = (a: number, b: number) => (b > 0 ? a / b : null);
 const ceil1 = (n: number) => Math.ceil(n * 10 - 1e-9) / 10;
 
-export interface Sums { cnt: Record<string, number>; anrufe: number; termine: number; vvlplus: number; tickets: number; prov: number }
+export interface Sums { cnt: Record<string, number>; /** pro Tarif-id */ tar: Record<string, number>; anrufe: number; termine: number; vvlplus: number; tickets: number; prov: number }
 
 export function sumDays(keys: string[], days: DayMap, s: Settings): Sums {
-  const out: Sums = { cnt: Object.fromEntries(s.cats.map((c) => [c.id, 0])), anrufe: 0, termine: 0, vvlplus: 0, tickets: 0, prov: 0 };
+  const out: Sums = { cnt: Object.fromEntries(s.cats.map((c) => [c.id, 0])), tar: {}, anrufe: 0, termine: 0, vvlplus: 0, tickets: 0, prov: 0 };
   for (const k of keys) {
     const d = liveDay(days[k]);
     if (!d) continue;
-    for (const c of s.cats) out.cnt[c.id] += count(d, c.id);
+    for (const c of s.cats) {
+      out.cnt[c.id] += catCount(d, c);
+      for (const t of c.tariffs ?? []) out.tar[t.id] = (out.tar[t.id] ?? 0) + (d.cnt[t.id] ?? 0);
+    }
     out.anrufe += d.anrufe; out.termine += d.termine; out.vvlplus += d.vvlplus;
     out.tickets += tickets(d, s);
     out.prov += dayProv(d, s);
@@ -67,7 +70,38 @@ export interface MonthStats {
   vvlPlusBehind: boolean;
   chain: { anrufe: number; termine: number; kv: number; showRate: number | null; callsPerKv: number | null; kvMissing: number; callsPerDayNeeded: number | null };
   basics: { counted: number; allDone: number; perCheck: Record<string, number> };
+  push: PushInfo | null;
   entries: number;
+}
+
+export interface PushInfo {
+  /** Voraussetzungen: alle Kategorien mit Ziel */
+  gates: { key: string; label: string; ist: number; ziel: number; done: boolean }[];
+  unlocked: boolean;
+  /** PUSH-Sätze pro Kategorie */
+  rows: { key: string; label: string; base: number; push: number; units: number; extra: number }[];
+  /** zusätzlich verdient (nur wenn freigeschaltet) */
+  bonus: number;
+  /** Was der PUSH beim heutigen Stand bringen würde, wenn er freigeschaltet wäre */
+  potential: number;
+}
+
+/** PUSH: erst wenn alle Kategorie-Ziele erreicht sind; dann höherer Satz über dem Ziel bzw. für alle Abschlüsse. */
+export function pushInfo(sums: Sums, s: Settings): PushInfo | null {
+  const rows0 = s.cats.filter((c) => (s.rates[pushKey(c.id)] ?? 0) > 0);
+  if (!rows0.length) return null;
+  const gates = s.cats.filter((c) => goal(s.goals, c.id) > 0).map((c) => {
+    const ist = sums.cnt[c.id] ?? 0, ziel = goal(s.goals, c.id);
+    return { key: c.id, label: c.label, ist, ziel, done: ist >= ziel };
+  });
+  const unlocked = gates.length > 0 && gates.every((g) => g.done);
+  const rows = rows0.map((c) => {
+    const ist = sums.cnt[c.id] ?? 0, base = s.rates[c.id] ?? 0, push = s.rates[pushKey(c.id)] ?? 0;
+    const units = s.pushMode === 'all' ? ist : Math.max(0, ist - goal(s.goals, c.id));
+    return { key: c.id, label: c.label, base, push, units, extra: units * Math.max(0, push - base) };
+  });
+  const potential = rows.reduce((n, r) => n + r.extra, 0);
+  return { gates, unlocked, rows, bonus: unlocked ? potential : 0, potential };
 }
 
 export function freiSet(days: DayMap, keys: string[]) {
@@ -130,7 +164,8 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
     };
   });
 
-  const prov = sums.prov;
+  const push = pushInfo(sums, s);
+  const prov = sums.prov + (push?.bonus ?? 0);
   const provSoll = g.provMin * f;
   const perDay = (x: number) => (rem > 0 ? ` · ${Math.ceil(x / rem)} € pro Tag` : '');
   let provHint = '';
@@ -147,7 +182,7 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
     ym, plan, sums, prov, provEstimatedDays, provSoll,
     provBehind: f > 0 && g.provMin > 0 && prov < provSoll,
     provHint,
-    provForecast: forecast(prov, before.prov),
+    provForecast: (() => { const f = forecast(sums.prov, before.prov); return f === null ? null : f + (push?.bonus ?? 0); })(),
     isCurrent,
     goals,
     vvlPlusQuote,
@@ -161,6 +196,7 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
       callsPerDayNeeded: callsPerKv !== null && rem > 0 && kvMissing > 0 ? Math.ceil((callsPerKv * kvMissing) / rem) : null,
     },
     basics,
+    push,
     entries,
   };
 }
@@ -190,13 +226,14 @@ export function dayTargets(date: string, days: DayMap, s: Settings): DayTarget[]
 }
 
 /** KV-Fenster: Termine der letzten 7 Tage (inkl. heute) und erwartete KV nach bisheriger Erscheinungsquote. */
-export function kvPipeline(days: DayMap, today: string) {
+export function kvPipeline(days: DayMap, today: string, s: Pick<Settings, 'cats'>) {
+  const kvCat = findCat(s, KV_ID);
   let termine7 = 0;
   for (let i = 0; i < 7; i++) termine7 += liveDay(days[addDays(today, -i)])?.termine ?? 0;
   let kv = 0, termine = 0;
   for (const r of Object.values(days)) {
     const d = liveDay(r);
-    if (d) { kv += count(d, KV_ID); termine += d.termine; }
+    if (d) { kv += kvCat ? catCount(d, kvCat) : 0; termine += d.termine; }
   }
   const rate = termine >= 5 ? Math.min(1, kv / termine) : null;
   return { termine7, rate, expected: rate !== null ? Math.round(termine7 * rate) : null };
@@ -211,7 +248,7 @@ export function weekdayAverages(days: DayMap, sFor: (k: string) => Settings, fil
     if (!d || d.frei || (filter && !filter(k))) continue;
     const s = sFor(k);
     const a = acc[dow(k)];
-    a.n++; a.t += tickets(d, s); a.p += dayProv(d, s); a.vvl += count(d, VVL_ID); a.plus += d.vvlplus;
+    a.n++; a.t += tickets(d, s); a.p += dayProv(d, s); const vc = findCat(s, VVL_ID); a.vvl += vc ? catCount(d, vc) : 0; a.plus += d.vvlplus;
   }
   return [1, 2, 3, 4, 5, 6, 0].map((w) => {
     const a = acc[w];

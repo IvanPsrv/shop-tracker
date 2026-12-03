@@ -4,7 +4,7 @@ import { type Settings, defaultSettings } from '../lib/model';
 import { decodeTemplate } from '../lib/template';
 import { needsInstallHint } from '../lib/platform';
 import { InstallHint, Section } from '../components';
-import { BasicEditor, CatEditor, GoalFields, RateFields, RuleFields } from './fields';
+import { BasicEditor, CatEditor, GoalFields, PushFields, RateFields, RuleFields } from './fields';
 
 /** Ersteinrichtung: eigene Zielvereinbarung eintragen oder Team-Vorlage übernehmen. */
 export function Setup({ store }: { store: Store }) {
@@ -57,6 +57,9 @@ export function Setup({ store }: { store: Store }) {
       <Section title="Provision pro Abschluss">
         <p className="small muted">Für die Schätzung, solange du keinen Wert aus dem Live-Report einträgst.</p>
         <RateFields rates={s.rates} cats={s.cats} onChange={(rates) => setS({ ...s, rates })} />
+        <h3>PUSH (optional)</h3>
+        <p className="small muted">Höhere Provision, sobald alle Kategorie-Ziele erreicht sind. 0 = kein PUSH.</p>
+        <PushFields rates={s.rates} cats={s.cats} onChange={(rates) => setS({ ...s, rates })} />
       </Section>
       <Section title="Basics (tägliche Checkliste)">
         <BasicEditor basics={s.basics} cats={s.cats} onChange={(basics) => setS({ ...s, basics })} />

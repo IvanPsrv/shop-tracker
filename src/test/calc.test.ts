@@ -142,13 +142,13 @@ describe('KV-Fenster', () => {
       '2026-12-01': day({ termine: 4, kv: 1 }),
       '2026-12-02': day({ termine: 2, kv: 1 }),
     };
-    const p = kvPipeline(days, '2026-12-03');
+    const p = kvPipeline(days, '2026-12-03', s);
     expect(p.termine7).toBe(11);
     expect(p.rate).toBeCloseTo(4 / 15);
     expect(p.expected).toBe(3);
   });
   it('Quote erst ab 5 Terminen', () => {
-    expect(kvPipeline({ '2026-12-01': day({ termine: 3, kv: 1 }) }, '2026-12-02').expected).toBeNull();
+    expect(kvPipeline({ '2026-12-01': day({ termine: 3, kv: 1 }) }, '2026-12-02', s).expected).toBeNull();
   });
 });
 
@@ -186,5 +186,47 @@ describe('Eigene Kategorien, Basics und Zeitraum', () => {
   it('Bundesland: Fronleichnam ist in Bayern kein Arbeitstag', () => {
     expect(dayTargets('2026-06-04', {}, { ...s, state: 'BY' })).toBeNull();
     expect(dayTargets('2026-06-04', {}, s)).not.toBeNull();
+  });
+});
+
+describe('Tarife und PUSH', () => {
+  const base = testSettings();
+  const st = {
+    ...base,
+    cats: [
+      { id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_mobile_m', label: 'Mobile M' }, { id: 't_unlimited', label: 'Unlimited' }] },
+      { id: 'dsl', label: 'DSL', ticket: true },
+      { id: 'c_wv', label: 'Wiedervorlage', ticket: false },
+    ],
+    goals: { tickets: 0, provMin: 0, provMax: 0, neu: 3, dsl: 1 },
+    rates: { neu: 10, dsl: 10, 'push.neu': 30, 'push.dsl': 100 },
+  };
+  const d1 = day({ cnt: { t_mobile_m: 2, t_unlimited: 1, neu: 1, c_wv: 5 } });
+  it('Kategorie = Tarife + ohne Tarif erfasst; Tarif-Summen getrennt', () => {
+    expect(tickets(d1, st)).toBe(4);
+    expect(estimateProv(d1, st)).toBe(40);
+    const m = monthStats('2026-12', { '2026-12-01': d1 }, st, '2026-12-02');
+    expect(m.sums.cnt.neu).toBe(4);
+    expect(m.sums.tar).toEqual({ t_mobile_m: 2, t_unlimited: 1 });
+  });
+  it('PUSH gesperrt, solange nicht alle Ziele erreicht sind', () => {
+    const m = monthStats('2026-12', { '2026-12-01': d1 }, st, '2026-12-02');
+    expect(m.push!.unlocked).toBe(false);
+    expect(m.push!.bonus).toBe(0);
+    expect(m.push!.gates.map((g) => [g.key, g.done])).toEqual([['neu', true], ['dsl', false]]);
+    expect(m.prov).toBe(40);
+  });
+  it('freigeschaltet: Variante „über dem Ziel“ und „alle Abschlüsse“', () => {
+    const days = { '2026-12-01': d1, '2026-12-02': day({ dsl: 2 }) };
+    const above = monthStats('2026-12', days, st, '2026-12-03');
+    expect(above.push!.unlocked).toBe(true);
+    // NEU: 4 - 3 = 1 × (30 − 10) = 20; DSL: 2 − 1 = 1 × 90 = 90
+    expect(above.push!.bonus).toBe(110);
+    expect(above.prov).toBe(40 + 20 + 110);
+    const all = monthStats('2026-12', days, { ...st, pushMode: 'all' as const }, '2026-12-03');
+    expect(all.push!.bonus).toBe(4 * 20 + 2 * 90);
+  });
+  it('ohne PUSH-Sätze keine PUSH-Auswertung', () => {
+    expect(monthStats('2026-12', {}, s, '2026-12-02').push).toBeNull();
   });
 });

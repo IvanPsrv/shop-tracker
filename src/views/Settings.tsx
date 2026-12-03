@@ -7,7 +7,7 @@ import { monthShareText } from '../lib/share';
 import { decodeTemplate, encodeTemplate, templateMessage } from '../lib/template';
 import { appUrl } from '../lib/platform';
 import { MonthNav, Section } from '../components';
-import { BasicEditor, CatEditor, GoalFields, RateFields, RuleFields } from './fields';
+import { BasicEditor, CatEditor, GoalFields, PushFields, RateFields, RuleFields } from './fields';
 
 export function SettingsView({ store, month }: { store: Store; month: string }) {
   const s = store.settings;
@@ -53,6 +53,9 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
         <GoalFields key={`g-${m}`} goals={cfg.goals} cats={s.cats} onChange={(goals) => store.saveMonthCfg(m, { goals, rates: cfg.rates })} />
         <h3>Provision pro Abschluss</h3>
         <RateFields key={`r-${m}`} rates={cfg.rates} cats={s.cats} onChange={(rates) => store.saveMonthCfg(m, { goals: cfg.goals, rates })} />
+        <h3>PUSH-Provision pro Abschluss</h3>
+        <p className="small muted">Gilt, sobald alle Kategorie-Ziele erreicht sind. 0 = kein PUSH.</p>
+        <PushFields key={`p-${m}`} rates={cfg.rates} cats={s.cats} onChange={(rates) => store.saveMonthCfg(m, { goals: cfg.goals, rates })} />
       </Section>
 
       <Section title="Kategorien">

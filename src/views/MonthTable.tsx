@@ -1,7 +1,7 @@
 import type { Store } from '../App';
 import { addMonths, dow, fmtMonth, fmtRange, holidayName, isWorkday, parseKey, periodKeys, WD_SHORT } from '../lib/dates';
 import { checkCount, dayProv, monthStats, tickets } from '../lib/calc';
-import { VVL_ID, count, hasCat, liveDay } from '../lib/model';
+import { VVL_ID, catCount, hasCat, liveDay } from '../lib/model';
 import { MonthNav, fmtEur } from '../components';
 
 export function MonthTable({ store, month, setMonth, openDay }: { store: Store; month: string; setMonth: (m: string) => void; openDay: (k: string) => void }) {
@@ -36,7 +36,7 @@ export function MonthTable({ store, month, setMonth, openDay }: { store: Store; 
                   {d && !d.frei ? (
                     <>
                       <td><b>{tickets(d, s)}</b></td>
-                      {s.cats.map((c) => <td key={c.id}>{count(d, c.id)}</td>)}
+                      {s.cats.map((c) => <td key={c.id}>{catCount(d, c)}</td>)}
                       {plus && <td>{d.vvlplus}</td>}<td>{d.anrufe}</td>
                       <td>{Math.round(dayProv(d, s))}{d.prov === null ? '*' : ''}</td>
                       {nb > 0 && <td>{checkCount(d, s)}/{nb}</td>}

@@ -17,7 +17,10 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
   const marks: { at: number; label: string }[] = [];
   if (g.provMin > 0) marks.push({ at: g.provMin, label: `Min ${g.provMin}` });
   if (g.provMax > 0) marks.push({ at: g.provMax, label: `Ziel ${g.provMax}` });
-  const pipe = m.isCurrent ? kvPipeline(days, today) : null;
+  const pipe = m.isCurrent ? kvPipeline(days, today, s) : null;
+  const push = m.push;
+  const tariffRows = s.cats.flatMap((c) => (c.tariffs ?? []).map((t) => ({ id: t.id, label: t.label, cat: c.label, n: m.sums.tar[t.id] ?? 0 })))
+    .filter((r) => r.n > 0).sort((a, b) => b.n - a.n);
   const fc = m.provForecast;
   const copy = async (text: string, ok: string) => store.toast((await copyText(text)) ? ok : 'Kopieren fehlgeschlagen');
 
@@ -60,6 +63,40 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
           </div>
         ))}
       </Section>
+
+      {push && (
+        <Section title="PUSH" right={<span className={`num strong${push.unlocked ? '' : ' muted'}`}>{push.unlocked ? `+${fmtEur(Math.round(push.bonus))}` : 'gesperrt'}</span>}>
+          <div className="push-gates">
+            {push.gates.map((g) => (
+              <span key={g.key} className={`pg num${g.done ? ' done' : ''}`}>{g.done ? '✓' : `${g.ist}/${g.ziel}`} {g.label}</span>
+            ))}
+          </div>
+          {push.gates.length === 0 ? (
+            <p className="small muted">Trage Monatsziele für deine Kategorien ein. PUSH gilt erst, wenn alle erreicht sind.</p>
+          ) : push.unlocked ? (
+            <p className="small">Alle Ziele erreicht ✓ PUSH ist freigeschaltet und in der Provision oben enthalten.</p>
+          ) : (
+            <p className="small">
+              Noch offen: {push.gates.filter((g) => !g.done).map((g) => `${g.ziel - g.ist} ${g.label}`).join(', ')}
+              {s.pushMode === 'all' && push.potential > 0 && <> · Beim heutigen Stand bringt die Freischaltung sofort <b>+{fmtEur(Math.round(push.potential))}</b>.</>}
+            </p>
+          )}
+          <p className="small muted">
+            {push.rows.map((r) => `${r.label} ${fmtEur(r.push)} statt ${fmtEur(r.base)}`).join(' · ')}
+            {s.pushMode === 'all' ? ' (für alle Abschlüsse)' : ' (für jeden Abschluss über dem Ziel)'}
+          </p>
+        </Section>
+      )}
+
+      {tariffRows.length > 0 && (
+        <Section title="Tarife">
+          <table className="tarlist num">
+            <tbody>
+              {tariffRows.map((r) => <tr key={r.id}><td>{r.label} <small className="muted">{r.cat}</small></td><td><b>{r.n}</b></td></tr>)}
+            </tbody>
+          </table>
+        </Section>
+      )}
 
       {hasCat(s, VVL_ID) && (
       <Section title="VVL mit Zusatz" right={<span className={`num strong${m.vvlPlusBehind ? ' red' : ''}`}>{fmtPct(m.vvlPlusQuote)}</span>}>

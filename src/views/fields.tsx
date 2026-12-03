@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { type Basic, type Category, type Goals, KV_ID, LABEL_MAX, MAX_BASICS, MAX_CATS, type Rates, type Settings, VVL_ID, goal, makeId } from '../lib/model';
+import { type Basic, type Category, type Goals, KV_ID, LABEL_MAX, MAX_BASICS, MAX_CATS, MAX_TARIFFS, type Rates, type Settings, type Tariff, VVL_ID, goal, makeId, pushKey } from '../lib/model';
 import { STATES, type StateCode, isStateCode } from '../lib/dates';
 import { NumField, Switch } from '../components';
 
@@ -18,6 +18,13 @@ export const GoalFields = ({ goals, cats, onChange }: { goals: Goals; cats: Cate
 export const RateFields = ({ rates, cats, onChange }: { rates: Rates; cats: Category[]; onChange: (r: Rates) => void }) => (
   <div className="grid2">
     {cats.map((c) => <NumField key={c.id} label={`${c.label} €`} value={rates[c.id] ?? 0} onChange={(n) => onChange({ ...rates, [c.id]: n })} />)}
+  </div>
+);
+
+/** PUSH-Satz pro Abschluss (0 = kein PUSH für diese Kategorie) */
+export const PushFields = ({ rates, cats, onChange }: { rates: Rates; cats: Category[]; onChange: (r: Rates) => void }) => (
+  <div className="grid2">
+    {cats.map((c) => <NumField key={c.id} label={`${c.label} PUSH €`} value={rates[pushKey(c.id)] ?? 0} onChange={(n) => onChange({ ...rates, [pushKey(c.id)]: n })} />)}
   </div>
 );
 
@@ -44,10 +51,18 @@ export const RuleFields = ({ s, onChange }: { s: Settings; onChange: (p: Partial
         </select>
       </label>
     </div>
+    <label className="field inline top">
+      <span>PUSH-Satz gilt für</span>
+      <select value={s.pushMode} onChange={(e) => onChange({ pushMode: e.target.value === 'all' ? 'all' : 'above' })}>
+        <option value="above">nur Abschlüsse über dem Ziel</option>
+        <option value="all">alle Abschlüsse der Kategorie</option>
+      </select>
+    </label>
     <div className="toggles">
       <Switch label="Samstag ist Arbeitstag" on={s.sat} set={(b) => onChange({ sat: b })} />
     </div>
     <p className="small muted">
+      PUSH wird erst gezählt, wenn alle Kategorie-Ziele des Monats erreicht sind.
       Gesetzliche Feiertage in {STATES[s.state]} werden automatisch abgezogen. Nur regional geltende Feiertage bitte als freien Tag markieren.
       In angebrochenen Wochen am Rand des Zeitraums zählt das Frei-Kontingent anteilig.
       {s.periodStart > 1 && ` Ein Monat läuft vom ${s.periodStart}. bis zum ${s.periodStart - 1}. des Folgemonats und heißt nach dem Monat, in dem er endet.`}
@@ -70,7 +85,7 @@ interface Item { id: string; label: string }
 
 /** Liste mit Umbenennen, Sortieren, Löschen (mit Rückfrage) und Hinzufügen. */
 function ListEditor<T extends Item>({ items, onChange, max, min, prefix, taken, extra, note, placeholder }: {
-  items: T[]; onChange: (items: T[]) => void; max: number; min: number; prefix: 'c' | 'b'; taken: string[];
+  items: T[]; onChange: (items: T[]) => void; max: number; min: number; prefix: 'c' | 'b' | 't'; taken: string[];
   extra?: (it: T, set: (patch: Partial<T>) => void) => ReactNode; note?: (it: T) => string | undefined;
   placeholder: string;
 }) {
@@ -123,20 +138,47 @@ function ListEditor<T extends Item>({ items, onChange, max, min, prefix, taken, 
   );
 }
 
-export const CatEditor = ({ cats, basics, onChange }: { cats: Category[]; basics: Basic[]; onChange: (c: Category[]) => void }) => (
+function TariffBlock({ c, taken, set }: { c: Category; taken: string[]; set: (p: Partial<Category>) => void }) {
+  const [open, setOpen] = useState(false);
+  const n = c.tariffs?.length ?? 0;
+  return (
+    <div className="tariffs">
+      <button type="button" className="btn small ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? '▾' : '▸'} Tarife{n ? ` (${n})` : ''}
+      </button>
+      {open && (
+        <div className="sub">
+          <p className="small muted">Optional: einzelne Tarife zählen. Sie zählen zu „{c.label}“, mit deren Provision und Ticket-Regel.</p>
+          <ListEditor<Tariff>
+            items={c.tariffs ?? []} onChange={(tariffs) => set({ tariffs })} max={MAX_TARIFFS} min={0} prefix="t" taken={taken}
+            placeholder="Neuer Tarif, z. B. Mobile M"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const CatEditor = ({ cats, basics, onChange }: { cats: Category[]; basics: Basic[]; onChange: (c: Category[]) => void }) => {
+  const allIds = [...basics.map((b) => b.id), ...cats.flatMap((c) => [c.id, ...(c.tariffs ?? []).map((t) => t.id)])];
+  return (
   <ListEditor<Category>
-    items={cats} onChange={onChange} max={MAX_CATS} min={1} prefix="c" taken={basics.map((b) => b.id)}
+    items={cats} onChange={onChange} max={MAX_CATS} min={1} prefix="c" taken={allIds}
     placeholder="Neue Kategorie, z. B. Zubehör"
     extra={(c, set) => (
-      <div className="toggles"><Switch label="zählt als Ticket" on={c.ticket} set={(b) => set({ ticket: b })} /></div>
+      <>
+        <div className="toggles"><Switch label="zählt als Ticket" on={c.ticket} set={(b) => set({ ticket: b })} /></div>
+        <TariffBlock c={c} taken={allIds} set={set} />
+      </>
     )}
     note={(c) => (c.id === VVL_ID ? 'Grundlage für die Quote „VVL mit Zusatz“' : c.id === KV_ID ? 'Grundlage für die Rückruf-Kette' : undefined)}
   />
-);
+  );
+};
 
 export const BasicEditor = ({ basics, cats, onChange }: { basics: Basic[]; cats: Category[]; onChange: (b: Basic[]) => void }) => (
   <ListEditor<Basic>
-    items={basics} onChange={onChange} max={MAX_BASICS} min={0} prefix="b" taken={cats.map((c) => c.id)}
+    items={basics} onChange={onChange} max={MAX_BASICS} min={0} prefix="b" taken={cats.flatMap((c) => [c.id, ...(c.tariffs ?? []).map((t) => t.id)])}
     placeholder="Neuer Punkt, z. B. Kasse gezählt"
   />
 );

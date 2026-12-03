@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Store } from '../App';
-import { ACTIVITY_LABELS, type Day, KV_ID, NOTE_MAX, VVL_ID, count, emptyDay, hasCat, liveDay } from '../lib/model';
+import { ACTIVITY_LABELS, type Category, type Day, KV_ID, NOTE_MAX, VVL_ID, catCount, count, emptyDay, findCat, hasCat, liveDay } from '../lib/model';
 import { WD_SHORT, addDays, dow, fmtDate, holidayName, isWorkday } from '../lib/dates';
 import { type DayTarget, checkCount, dayProv, dayTargets, estimateProv, tickets } from '../lib/calc';
 import { copyText } from '../lib/clip';
@@ -91,7 +91,17 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
   const est = estimateProv(draft, s);
   const exists = !!stored || !!pending.current;
   const targets = draft.frei ? null : dayTargets(date, days, s);
-  const actual = (k: DayTarget['key']) => (k === 'prov' ? dayProv(draft, s) : k === 'tickets' ? tickets(draft, s) : count(draft, k));
+  const actual = (k: DayTarget['key']) => (k === 'prov' ? dayProv(draft, s) : k === 'tickets' ? tickets(draft, s) : (() => { const c = findCat(s, k); return c ? catCount(draft, c) : count(draft, k); })());
+  const setCnt = (id: string, v: number) => update({ cnt: { ...draft.cnt, [id]: v } });
+  const catSub = (c: Category) => (!c.ticket ? '(kein Ticket)' : c.id === KV_ID ? '(Rückruf)' : undefined);
+  const catCounter = (c: Category) => <Counter key={c.id} label={c.label} sub={catSub(c)} value={count(draft, c.id)} onChange={(v) => setCnt(c.id, v)} />;
+  // Kategorien ohne Tarife nebeneinander, Kategorien mit Tarifen als eigener Block
+  const groups: (Category[] | Category)[] = [];
+  for (const c of s.cats) {
+    if (c.tariffs?.length) groups.push(c);
+    else if (Array.isArray(groups[groups.length - 1])) (groups[groups.length - 1] as Category[]).push(c);
+    else groups.push([c]);
+  }
   const activities = (['anrufe', 'termine', 'vvlplus'] as const).filter((k) => k !== 'vvlplus' || hasCat(s, VVL_ID));
 
   return (
@@ -141,12 +151,19 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
         <>
           <section className="card">
             <div className="card-head"><h2>Tickets</h2><span className="num strong">{tickets(draft, s)}</span></div>
-            <div className="grid2">
-              {s.cats.map((c) => (
-                <Counter key={c.id} label={c.label} sub={!c.ticket ? '(kein Ticket)' : c.id === KV_ID ? '(Rückruf)' : undefined} value={count(draft, c.id)}
-                  onChange={(v) => update({ cnt: { ...draft.cnt, [c.id]: v } })} />
-              ))}
-            </div>
+            {groups.map((g, i) => Array.isArray(g) ? (
+              <div className="grid2" key={i}>{g.map(catCounter)}</div>
+            ) : (
+              <div className="catgroup" key={g.id}>
+                <div className="catgroup-head"><span>{g.label}{catSub(g) && <small className="muted"> {catSub(g)}</small>}</span><span className="num">{catCount(draft, g)}</span></div>
+                <div className="grid2">
+                  {g.tariffs!.map((t) => (
+                    <Counter key={t.id} label={t.label} value={count(draft, t.id)} onChange={(v) => setCnt(t.id, v)} />
+                  ))}
+                  {count(draft, g.id) > 0 && <Counter label="ohne Tarif" value={count(draft, g.id)} onChange={(v) => setCnt(g.id, v)} />}
+                </div>
+              </div>
+            ))}
           </section>
           <section className="card">
             <div className="card-head"><h2>Aktivität</h2><small className="muted">zählt nicht als Ticket</small></div>

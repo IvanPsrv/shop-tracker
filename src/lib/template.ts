@@ -18,10 +18,10 @@ const fromB64Url = (s: string) => {
 
 export function encodeTemplate(s: Settings): string {
   const payload = {
-    c: s.cats.map((c) => [c.id, c.label, c.ticket ? 1 : 0]),
+    c: s.cats.map((c) => (c.tariffs?.length ? [c.id, c.label, c.ticket ? 1 : 0, c.tariffs.map((t) => [t.id, t.label])] : [c.id, c.label, c.ticket ? 1 : 0])),
     bs: s.basics.map((b) => [b.id, b.label]),
     st: s.state, ps: s.periodStart,
-    g: s.goals, r: s.rates, s: s.sat, f: s.free, v: s.vvlPlus, b: s.bonus,
+    g: s.goals, r: s.rates, s: s.sat, f: s.free, v: s.vvlPlus, b: s.bonus, ...(s.pushMode === 'all' ? { pm: 'all' } : {}),
   };
   return TEMPLATE_PREFIX + toB64Url(JSON.stringify(payload));
 }
@@ -36,10 +36,10 @@ export function decodeTemplate(text: string): Settings {
   const r = raw as Record<string, unknown>;
   const rows = (x: unknown) => (Array.isArray(x) ? x.filter(Array.isArray) as unknown[][] : undefined);
   return sanitizeSettings({
-    cats: rows(r.c)?.map(([id, label, t]) => ({ id, label, ticket: t !== 0 })),
+    cats: rows(r.c)?.map(([id, label, t, tar]) => ({ id, label, ticket: t !== 0, tariffs: rows(tar)?.map(([tid, tl]) => ({ id: tid, label: tl })) })),
     basics: rows(r.bs)?.map(([id, label]) => ({ id, label })),
     kvTicket: r.k, state: r.st, periodStart: r.ps,
-    goals: r.g, rates: r.r, sat: r.s, free: r.f, vvlPlus: r.v, bonus: r.b,
+    goals: r.g, rates: r.r, sat: r.s, free: r.f, vvlPlus: r.v, bonus: r.b, pushMode: r.pm,
   });
 }
 

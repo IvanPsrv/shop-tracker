@@ -1,4 +1,4 @@
-import { ACTIVITY_KEYS, type Basic, type Category, DEFAULT_BASICS, DEFAULT_CATS, type DayMap, type DayRecord, type Goals, LABEL_MAX, MAX_BASICS, MAX_CATS,
+import { ACTIVITY_KEYS, type Basic, type Category, DEFAULT_BASICS, DEFAULT_CATS, type DayMap, type DayRecord, type Goals, LABEL_MAX, MAX_BASICS, MAX_CATS, MAX_TARIFFS, type Tariff,
   type MonthCfgs, NOTE_MAX, type Rates, type Settings, defaultSettings, emptyDay, emptyGoals, emptyRates, isValidId } from './model';
 import { isStateCode, isValidKey, isValidMonth, monthOf } from './dates';
 
@@ -63,9 +63,10 @@ export function sanitizeGoals(raw: unknown, base: Goals = emptyGoals()): Goals {
   if (isObj(raw)) for (const [k, v] of Object.entries(raw).slice(0, MAX_KEYS)) if (isGoalKey(k)) g[k] = num(v, g[k] ?? 0);
   return g;
 }
+const isRateKey = (k: string) => (k.startsWith('push.') ? isValidId(k.slice(5)) : isValidId(k));
 export function sanitizeRates(raw: unknown, base: Rates = emptyRates()): Rates {
   const r = { ...base };
-  if (isObj(raw)) for (const [k, v] of Object.entries(raw).slice(0, MAX_KEYS)) if (isValidId(k)) r[k] = num(v, r[k] ?? 0);
+  if (isObj(raw)) for (const [k, v] of Object.entries(raw).slice(0, MAX_KEYS)) if (isRateKey(k)) r[k] = num(v, r[k] ?? 0);
   return r;
 }
 
@@ -74,11 +75,23 @@ const cleanLabel = (x: unknown, fallback: string) => (typeof x === 'string' && x
 /** Kategorien prüfen. Fehlen sie (altes Format), gelten die bisherigen festen Kategorien; `kvTicket` (v1) wird übernommen. */
 export function sanitizeCats(raw: unknown, legacyKvTicket?: unknown): Category[] {
   const out: Category[] = [];
+  const used = new Set<string>();
   if (Array.isArray(raw)) {
     for (const c of raw) {
       if (out.length >= MAX_CATS) break;
-      if (!isObj(c) || !isValidId(c.id) || out.some((x) => x.id === c.id)) continue;
-      out.push({ id: c.id, label: cleanLabel(c.label, c.id), ticket: c.ticket !== false });
+      if (!isObj(c) || !isValidId(c.id) || used.has(c.id)) continue;
+      used.add(c.id);
+      const cat: Category = { id: c.id, label: cleanLabel(c.label, c.id), ticket: c.ticket !== false };
+      out.push(cat);
+      if (!Array.isArray(c.tariffs)) continue;
+      const tariffs: Tariff[] = [];
+      for (const t of c.tariffs) {
+        if (tariffs.length >= MAX_TARIFFS) break;
+        if (!isObj(t) || !isValidId(t.id) || used.has(t.id)) continue;
+        used.add(t.id);
+        tariffs.push({ id: t.id, label: cleanLabel(t.label, t.id) });
+      }
+      if (tariffs.length) cat.tariffs = tariffs;
     }
   }
   if (out.length) return out;
@@ -99,7 +112,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   const s = defaultSettings();
   if (!isObj(raw)) return s;
   s.cats = sanitizeCats(raw.cats, raw.kvTicket);
-  s.basics = sanitizeBasics(raw.basics, s.cats.map((c) => c.id));
+  s.basics = sanitizeBasics(raw.basics, s.cats.flatMap((c) => [c.id, ...(c.tariffs ?? []).map((t) => t.id)]));
   if (isStateCode(raw.state)) s.state = raw.state;
   s.periodStart = Math.min(28, Math.max(1, num(raw.periodStart, 1, true)));
   s.goals = sanitizeGoals(raw.goals, s.goals);
@@ -108,6 +121,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   s.free = Math.min(6, num(raw.free, s.free, true));
   s.vvlPlus = Math.min(100, num(raw.vvlPlus, 0));
   s.bonus = num(raw.bonus, 0);
+  if (raw.pushMode === 'all') s.pushMode = 'all';
   return s;
 }
 

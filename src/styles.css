@@ -168,3 +168,14 @@ h3 { font-size: 13px; font-weight: 800; margin: 14px 0 8px; text-transform: uppe
 .li-input { flex: 1; min-width: 0; min-height: var(--tap); border: 1.5px solid var(--fg); border-radius: 12px; padding: 0 12px; background: var(--bg); color: var(--fg); font-size: 16px; font-weight: 600; }
 .ibtn { width: var(--tap); height: var(--tap); flex: none; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); font-size: 18px; cursor: pointer; }
 .ibtn:disabled { opacity: .3; }
+.tariffs .btn.small { min-height: 40px; align-self: flex-start; }
+.tariffs .sub { margin: 8px 0 0 12px; padding-left: 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.catgroup { margin-top: 12px; }
+.catgroup-head { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; margin-bottom: 6px; }
+.push-gates { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.pg { border: 1.5px solid var(--line); border-radius: 10px; padding: 4px 8px; font-size: 13px; }
+.pg.done { border-color: var(--fg); }
+.tarlist { width: 100%; border-collapse: collapse; font-size: 14px; }
+.tarlist td { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.tarlist td:last-child { text-align: right; }
+.catgroup + .grid2 { margin-top: 12px; }

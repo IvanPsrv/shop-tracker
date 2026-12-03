@@ -21,7 +21,7 @@ describe('Import', () => {
   it('liest das ursprüngliche Format (v1) und wandelt es um', () => {
     const r = parseImport(JSON.stringify(sample));
     const { kvTicket: _k, ...rest } = sample.settings;
-    expect(r.settings).toEqual({ ...rest, cats: DEFAULT_CATS, basics: DEFAULT_BASICS, state: 'NI', periodStart: 1, vvlPlus: 0, bonus: 0 });
+    expect(r.settings).toEqual({ ...rest, cats: DEFAULT_CATS, basics: DEFAULT_BASICS, state: 'NI', periodStart: 1, vvlPlus: 0, bonus: 0, pushMode: 'above' });
     expect(r.days['2026-12-02']).toEqual(emptyDay());
     expect(r.cfgs).toEqual({});
     expect(r.skipped).toEqual([]);
@@ -135,5 +135,19 @@ describe('Chat-Text mit eigenen Kategorien und Zeitraum', () => {
     const t = dayShareText('2026-11-30', { '2026-11-30': d }, st, '2026-11-30').split('\n');
     expect(t[0]).toBe('Mo 30.11.2026: TV 3 → 3 Tickets · Anrufe 0, Termine 0 · Provision 0 € (geschätzt) · Energie –');
     expect(t[1]).toMatch(/^Monat Dezember 2026 \(26\.11\.–25\.12\.\)/);
+  });
+});
+
+describe('Tarife prüfen', () => {
+  it('doppelte ids zwischen Kategorien und Tarifen fallen weg, PUSH-Sätze bleiben', () => {
+    const st = sanitizeSettings({
+      cats: [{ id: 'neu', label: 'NEU', tariffs: [{ id: 't_a', label: 'A' }, { id: 't_a', label: 'doppelt' }, { id: 'neu', label: 'x' }] }, { id: 't_a', label: 'Kollision' }],
+      rates: { neu: 10, 'push.neu': 30, 'push.X': 5, 'foo.neu': 1 },
+      pushMode: 'all',
+    });
+    expect(st.cats).toEqual([{ id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_a', label: 'A' }] }]);
+    expect(st.rates).toEqual({ neu: 10, 'push.neu': 30 });
+    expect(st.pushMode).toBe('all');
+    expect(sanitizeSettings({}).pushMode).toBe('above');
   });
 });

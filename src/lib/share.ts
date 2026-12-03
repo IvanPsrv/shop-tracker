@@ -1,4 +1,4 @@
-import { type Day, type DayMap, type Settings, VVL_ID, count, goal, hasCat, liveDay } from './model';
+import { type Day, type DayMap, type Settings, VVL_ID, catCount, goal, hasCat, liveDay } from './model';
 import { dayProv, monthStats, tickets } from './calc';
 import { fmtDayLong, fmtMonth, fmtRange, periodKeys, periodOf } from './dates';
 
@@ -8,7 +8,10 @@ const eur = (n: number) => `${Math.round(n * 100) / 100} €`.replace('.', ',');
 export function dayLine(k: string, d: Day | undefined, s: Settings): string {
   if (!d) return `${fmtDayLong(k)}: kein Eintrag`;
   if (d.frei) return `${fmtDayLong(k)}: frei${d.note ? ` · Notiz: ${d.note.replace(/\s+/g, ' ')}` : ''}`;
-  const cats = s.cats.map((c) => `${c.label} ${count(d, c.id)}`).join(' · ');
+  const cats = s.cats.map((c) => {
+    const parts = (c.tariffs ?? []).filter((t) => d.cnt[t.id]).map((t) => `${t.label} ${d.cnt[t.id]}`);
+    return `${c.label} ${catCount(d, c)}${parts.length ? ` (${parts.join(', ')})` : ''}`;
+  }).join(' · ');
   const parts = [`${cats} → ${tickets(d, s)} Tickets`];
   if (hasCat(s, VVL_ID)) parts.push(`VVL mit Zusatz ${d.vvlplus}`);
   parts.push(`Anrufe ${d.anrufe}, Termine ${d.termine}`);
@@ -29,6 +32,7 @@ export function monthLine(ym: string, days: DayMap, s: Settings, today: string):
     `Provision ${eur(m.prov)}${provGoal ? ` (${provGoal})` : ''}${m.provForecast !== null ? `, Hochrechnung ≈ ${eur(Math.round(m.provForecast))}` : ''}`,
     ...(m.goals.length ? m.goals.map((r) => `${r.label} ${r.ist}/${r.ziel}${r.behind ? ' (hinter Soll)' : ''}`) : [`Tickets ${m.sums.tickets}`]),
   ];
+  if (m.push) parts.push(m.push.unlocked ? `PUSH freigeschaltet (+${eur(m.push.bonus)})` : `PUSH noch nicht frei (fehlt: ${m.push.gates.filter((g) => !g.done).map((g) => `${g.ziel - g.ist} ${g.label}`).join(', ')})`);
   if (hasCat(s, VVL_ID)) parts.push(`VVL+ ${pctStr(m.vvlPlusQuote)}`);
   parts.push(`Anrufe ${m.chain.anrufe} → Termine ${m.chain.termine}${s.cats.some((c) => c.id === 'kv') ? ` → KV ${m.chain.kv}` : ''}`);
   if (s.basics.length) parts.push(`Basics ${m.basics.allDone}/${m.basics.counted} Tage komplett`);

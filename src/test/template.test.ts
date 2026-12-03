@@ -53,3 +53,12 @@ describe('Team-Vorlage mit Kategorien', () => {
     expect(s.goals.tickets).toBe(200);
   });
 });
+
+describe('Team-Vorlage mit Tarifen und PUSH', () => {
+  it('Roundtrip', () => {
+    const s = { ...testSettings(), pushMode: 'all' as const,
+      cats: [{ id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_mobile_m', label: 'Mobile M 50 GB' }] }, { id: 'vvl', label: 'VVL', ticket: true }],
+      rates: { neu: 10, vvl: 1, 'push.neu': 30 } };
+    expect(decodeTemplate(encodeTemplate(s))).toEqual(s);
+  });
+});
