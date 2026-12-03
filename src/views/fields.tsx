@@ -151,7 +151,7 @@ function TariffBlock({ c, taken, set }: { c: Category; taken: string[]; set: (p:
           <p className="small muted">Optional: einzelne Tarife zählen. Sie zählen zu „{c.label}“, mit deren Provision und Ticket-Regel.</p>
           <ListEditor<Tariff>
             items={c.tariffs ?? []} onChange={(tariffs) => set({ tariffs })} max={MAX_TARIFFS} min={0} prefix="t" taken={taken}
-            placeholder="Neuer Tarif, z. B. Mobile M"
+            placeholder="Neuer Tarif, z. B. Tarif L"
           />
         </div>
       )}

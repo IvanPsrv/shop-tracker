@@ -194,37 +194,37 @@ describe('Tarife und PUSH', () => {
   const st = {
     ...base,
     cats: [
-      { id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_mobile_m', label: 'Mobile M' }, { id: 't_unlimited', label: 'Unlimited' }] },
+      { id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_tarif_a', label: 'Tarif A' }, { id: 't_tarif_b', label: 'Tarif B' }] },
       { id: 'dsl', label: 'DSL', ticket: true },
       { id: 'c_wv', label: 'Wiedervorlage', ticket: false },
     ],
     goals: { tickets: 0, provMin: 0, provMax: 0, neu: 3, dsl: 1 },
-    rates: { neu: 10, dsl: 10, 'push.neu': 30, 'push.dsl': 100 },
+    rates: { neu: 12, dsl: 8, 'push.neu': 25, 'push.dsl': 70 },
   };
-  const d1 = day({ cnt: { t_mobile_m: 2, t_unlimited: 1, neu: 1, c_wv: 5 } });
+  const d1 = day({ cnt: { t_tarif_a: 2, t_tarif_b: 1, neu: 1, c_wv: 5 } });
   it('Kategorie = Tarife + ohne Tarif erfasst; Tarif-Summen getrennt', () => {
     expect(tickets(d1, st)).toBe(4);
-    expect(estimateProv(d1, st)).toBe(40);
+    expect(estimateProv(d1, st)).toBe(48);
     const m = monthStats('2026-12', { '2026-12-01': d1 }, st, '2026-12-02');
     expect(m.sums.cnt.neu).toBe(4);
-    expect(m.sums.tar).toEqual({ t_mobile_m: 2, t_unlimited: 1 });
+    expect(m.sums.tar).toEqual({ t_tarif_a: 2, t_tarif_b: 1 });
   });
   it('PUSH gesperrt, solange nicht alle Ziele erreicht sind', () => {
     const m = monthStats('2026-12', { '2026-12-01': d1 }, st, '2026-12-02');
     expect(m.push!.unlocked).toBe(false);
     expect(m.push!.bonus).toBe(0);
     expect(m.push!.gates.map((g) => [g.key, g.done])).toEqual([['neu', true], ['dsl', false]]);
-    expect(m.prov).toBe(40);
+    expect(m.prov).toBe(48);
   });
   it('freigeschaltet: Variante „über dem Ziel“ und „alle Abschlüsse“', () => {
     const days = { '2026-12-01': d1, '2026-12-02': day({ dsl: 2 }) };
     const above = monthStats('2026-12', days, st, '2026-12-03');
     expect(above.push!.unlocked).toBe(true);
-    // NEU: 4 - 3 = 1 × (30 − 10) = 20; DSL: 2 − 1 = 1 × 90 = 90
-    expect(above.push!.bonus).toBe(110);
-    expect(above.prov).toBe(40 + 20 + 110);
+    // NEU: 4 − 3 = 1 × (25 − 12) = 13; DSL: 2 − 1 = 1 × (70 − 8) = 62
+    expect(above.push!.bonus).toBe(75);
+    expect(above.prov).toBe(48 + 16 + 75);
     const all = monthStats('2026-12', days, { ...st, pushMode: 'all' as const }, '2026-12-03');
-    expect(all.push!.bonus).toBe(4 * 20 + 2 * 90);
+    expect(all.push!.bonus).toBe(4 * 13 + 2 * 62);
   });
   it('ohne PUSH-Sätze keine PUSH-Auswertung', () => {
     expect(monthStats('2026-12', {}, s, '2026-12-02').push).toBeNull();

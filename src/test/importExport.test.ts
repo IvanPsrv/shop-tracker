@@ -142,11 +142,11 @@ describe('Tarife prüfen', () => {
   it('doppelte ids zwischen Kategorien und Tarifen fallen weg, PUSH-Sätze bleiben', () => {
     const st = sanitizeSettings({
       cats: [{ id: 'neu', label: 'NEU', tariffs: [{ id: 't_a', label: 'A' }, { id: 't_a', label: 'doppelt' }, { id: 'neu', label: 'x' }] }, { id: 't_a', label: 'Kollision' }],
-      rates: { neu: 10, 'push.neu': 30, 'push.X': 5, 'foo.neu': 1 },
+      rates: { neu: 12, 'push.neu': 25, 'push.X': 5, 'foo.neu': 1 },
       pushMode: 'all',
     });
     expect(st.cats).toEqual([{ id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_a', label: 'A' }] }]);
-    expect(st.rates).toEqual({ neu: 10, 'push.neu': 30 });
+    expect(st.rates).toEqual({ neu: 12, 'push.neu': 25 });
     expect(st.pushMode).toBe('all');
     expect(sanitizeSettings({}).pushMode).toBe('above');
   });

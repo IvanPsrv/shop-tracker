@@ -57,8 +57,8 @@ describe('Team-Vorlage mit Kategorien', () => {
 describe('Team-Vorlage mit Tarifen und PUSH', () => {
   it('Roundtrip', () => {
     const s = { ...testSettings(), pushMode: 'all' as const,
-      cats: [{ id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_mobile_m', label: 'Mobile M 50 GB' }] }, { id: 'vvl', label: 'VVL', ticket: true }],
-      rates: { neu: 10, vvl: 1, 'push.neu': 30 } };
+      cats: [{ id: 'neu', label: 'NEU', ticket: true, tariffs: [{ id: 't_tarif_a', label: 'Tarif A 5 GB' }] }, { id: 'vvl', label: 'VVL', ticket: true }],
+      rates: { neu: 12, vvl: 2, 'push.neu': 25 } };
     expect(decodeTemplate(encodeTemplate(s))).toEqual(s);
   });
 });
