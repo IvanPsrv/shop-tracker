@@ -9,6 +9,13 @@ Es werden keine Kundendaten gespeichert.
 
 ## Funktionen
 
+- **Heute (Startseite):** 1-Tipp-Eingabe: Kachel antippen = +1, mit Haptik, Zähl-Animation und „+X €“-Anzeige. Vertippt? „Rückgängig“ im Hinweis unten.
+  Darüber der **Live-Coach**: Ring mit Tickets heute gegenüber dem Tagesziel, ein freundlicher Satz, was als Nächstes am meisten bringt, offene Tagesziele als Chips
+  und der PUSH-Stand. Dazu Basics zum Abhaken und die Standardschicht mit einem Tipp.
+- **Serie & Rekorde:** Die Serie zählt Arbeitstage in Folge mit erreichtem Ticket-Tagesziel. Freie Tage, Sonn- und Feiertage und nicht erfasste Tage unterbrechen sie nicht.
+  Unter „Verlauf → Rekorde“ stehen beste Serie, meiste Tickets an einem Tag, beste Tagesprovision und bester Monat.
+- **Meilenstein-Feiern:** Konfetti und Hinweis, wenn Tagesziel, Monatsziel, Provisions-Minimum/-Ziel, PUSH oder ein neuer Tagesrekord erreicht wird
+  (bei „Bewegung reduzieren“ in iOS ohne Animation).
 - **Tageseintrag mit einer Hand:** Zähler für jede Verkaufs-Kategorie (Standard: NEU, VVL, DSL, KV, Handy, Sonstige) sowie Anrufe, Termine und VVL mit Zusatz. Dazu Provision laut Live-Report, Basics-Checkliste, Energie und Notiz. Gespeichert wird automatisch.
 - **Anpassbar (Mehr):** eigene Kategorien (Name, Reihenfolge, „zählt als Ticket“, Ziel und Provisionssatz pro Monat) mit optionalen Tarifen, eigene Basics,
   Bundesland für die Feiertage (alle 16) und Abrechnungszeitraum (z. B. 26. bis 25. statt Kalendermonat).
@@ -18,7 +25,7 @@ Es werden keine Kundendaten gespeichert.
   Stundenkonto gegenüber den Vertragsstunden. Persönlich, nicht Teil der Team-Vorlage.
 - **Tarife:** Unter jeder Kategorie lassen sich einzelne Tarife zählen; die Übersicht zeigt, welche Tarife du wie oft verkaufst.
 - **Tagesziel:** zeigt live, wie viele Tickets, Abschlüsse pro Kategorie und wie viel € heute nötig sind, damit du im Soll bleibst.
-- **Übersicht:** Provision mit Minimum und Ziel, Soll-Marke nach echten Arbeitstagen (Feiertage des Bundeslands, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
+- **Monat:** Provision mit Minimum und Ziel als Ring, Kacheln für Tickets, Serie, PUSH und €/h, Balken der letzten 7 Tage, Soll-Marke nach echten Arbeitstagen (Feiertage des Bundeslands, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
 - **Ziele pro Monat:** Mit dem ersten Eintrag in einem Monat werden dessen Ziele und Provisionssätze festgeschrieben. Spätere Änderungen verändern vergangene Monate nicht mehr.
 - **Tabelle, Wochentags-Auswertung, Chat-Export** („Tagesstand/Monat für Chat kopieren“, „Für KI-Coach kopieren“).
 - **Datensicherung:** JSON-Backup über das Share-Sheet, Import mit Merge nach Zeitstempel und Backup-Erinnerung nach 7 Tagen.

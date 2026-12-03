@@ -1,7 +1,10 @@
+import { type ReactNode, useMemo } from 'react';
 import type { Store } from '../App';
-import { addMonths, fmtMonth, fmtRange } from '../lib/dates';
-import { FORECAST_MIN_DAYS, kvPipeline, monthStats } from '../lib/calc';
-import { KV_ID, VVL_ID, goal, hasCat } from '../lib/model';
+import { CountUp, Ring } from '../fx';
+import { dayResult, streak } from '../lib/gamify';
+import { WD_SHORT, addDays, addMonths, dow, fmtMonth, fmtRange } from '../lib/dates';
+import { KV_ID, VVL_ID, goal, hasCat, liveDay } from '../lib/model';
+import { FORECAST_MIN_DAYS, kvPipeline, monthStats, tickets } from '../lib/calc';
 import { copyText } from '../lib/clip';
 import { coachText, monthShareText } from '../lib/share';
 import { Bar, MonthNav, Section, fmt1, fmtEur, fmtH, fmtPct } from '../components';
@@ -22,15 +25,59 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
   const tariffRows = s.cats.flatMap((c) => (c.tariffs ?? []).map((t) => ({ id: t.id, label: t.label, cat: c.label, n: m.sums.tar[t.id] ?? 0 })))
     .filter((r) => r.n > 0).sort((a, b) => b.n - a.n);
   const fc = m.provForecast;
+  const provDone = hasProvGoal && m.prov >= Math.max(g.provMax, g.provMin);
+  const ticketRow = m.goals.find((x) => x.key === 'tickets');
+  const st = useMemo(() => streak(days, store.ctx, today), [days, store.ctx, today]);
+  const week = useMemo(() => Array.from({ length: 7 }, (_, i) => {
+    const k = addDays(today, i - 6);
+    const sk = store.settingsFor(store.period(k));
+    const d = liveDay(days[k]);
+    return { k, n: d && !d.frei ? tickets(d, sk) : 0, res: dayResult(k, days, sk) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [days, today, store.ctx]);
+  const weekMax = Math.max(1, ...week.map((w) => w.n));
   const copy = async (text: string, ok: string) => store.toast((await copyText(text)) ? ok : 'Kopieren fehlgeschlagen');
+
+  // Kacheln fürs Bento-Raster; bei ungerader Anzahl wird die letzte breit
+  const smallTiles: { cls: string; body: ReactNode }[] = [];
+  if (ticketRow) smallTiles.push({ cls: 'tile', body: <>
+    <Ring value={ticketRow.ist} max={ticketRow.ziel} soll={ticketRow.soll} size={64} stroke={7} tone={ticketRow.ist >= ticketRow.ziel ? 'good' : ticketRow.behind ? 'warn' : 'plain'}>
+      <span className="num ring-sm">{Math.round((ticketRow.ist / ticketRow.ziel) * 100)}%</span>
+    </Ring>
+    <div><b className="num tile-big">{ticketRow.ist}<small>/{ticketRow.ziel}</small></b><small>Tickets</small></div>
+  </> });
+  smallTiles.push({ cls: `tile${st.current > 0 ? ' flame' : ''}`, body: <>
+    <span className="tile-icon" aria-hidden="true">🔥</span>
+    <div><b className="num tile-big">{st.current}</b><small>{st.current === 1 ? 'Tag' : 'Tage'} Serie · Rekord {st.best}</small></div>
+  </> });
+  if (push) smallTiles.push({ cls: `tile${push.unlocked ? ' won' : ''}`, body: <>
+    <span className="tile-icon" aria-hidden="true">{push.unlocked ? '🚀' : '🔒'}</span>
+    <div>
+      <b className="num tile-big">{push.unlocked ? `+${fmtEur(Math.round(push.bonus))}` : `${push.gates.filter((x) => !x.done).length} offen`}</b>
+      <small>PUSH {push.unlocked ? 'aktiv' : 'gesperrt'}</small>
+    </div>
+  </> });
+  if (m.hours.provPerHour !== null) smallTiles.push({ cls: 'tile', body: <>
+    <span className="tile-icon" aria-hidden="true">⏱</span>
+    <div><b className="num tile-big">{fmtEur(Math.round(m.hours.provPerHour))}</b><small>pro Stunde</small></div>
+  </> });
 
   return (
     <div className="stack">
       <MonthNav label={fmtMonth(month)} sub={fmtRange(month, s.periodStart)} onPrev={() => setMonth(addMonths(month, -1))} onNext={() => setMonth(addMonths(month, 1))} />
 
-      <section className="card">
-        <div className="muted small">Provision brutto</div>
-        <div className={`hero num${m.provBehind ? ' red' : ''}`}>{fmtEur(Math.round(m.prov))}</div>
+      <section className={`card herocard${m.provBehind ? ' behind' : provDone ? ' won' : ''}`}>
+        <div className="hero-row">
+          <div>
+            <div className="muted small0">Provision brutto</div>
+            <div className={`hero num${m.provBehind ? ' red' : ''}`}><CountUp value={m.prov} format={(n) => fmtEur(Math.round(n))} /></div>
+          </div>
+          {hasProvGoal && (
+            <Ring value={m.prov} max={Math.max(g.provMax, g.provMin)} soll={g.provMin > 0 ? m.provSoll : undefined} size={84} stroke={9} tone={provDone ? 'good' : m.provBehind ? 'warn' : 'plain'}>
+              <span className="num ring-mid">{Math.round((m.prov / Math.max(g.provMax, g.provMin)) * 100)}%</span>
+            </Ring>
+          )}
+        </div>
         {hasProvGoal && <Bar value={m.prov} max={Math.max(g.provMax, g.provMin, m.prov)} soll={g.provMin > 0 ? m.provSoll : undefined} behind={m.provBehind} marks={marks} />}
         {m.provHint && <p className={`hint${m.provBehind ? ' red' : ''}`}>{m.provHint}</p>}
         {fc !== null ? (
@@ -46,15 +93,33 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
         </p>
       </section>
 
+      <div className="bento">
+        {smallTiles.map((t, i) => <div key={i} className={`${t.cls}${i === smallTiles.length - 1 && smallTiles.length % 2 ? ' span2' : ''}`}>{t.body}</div>)}
+        {m.isCurrent && (
+          <div className="tile span2 week">
+            <div className="week-bars">
+              {week.map((w) => (
+                <div key={w.k} className={`wb ${w.res}${w.k === today ? ' now' : ''}`}>
+                  <span className="wb-n num">{w.n || ''}</span>
+                  <i style={{ height: `${Math.max(4, (w.n / weekMax) * 100)}%` }} />
+                  <small>{WD_SHORT[dow(w.k)]}</small>
+                </div>
+              ))}
+            </div>
+            <small className="muted">Letzte 7 Tage · grün = Tagesziel erreicht</small>
+          </div>
+        )}
+      </div>
+
       <Section title="Ziele">
         {m.goals.length === 0 && <p className="small muted">Noch keine Ziele hinterlegt. Unter „Mehr → Ziele & Provision“ eintragen.</p>}
         {m.goals.map((r) => (
           <div className="goal" key={r.key}>
             <div className="goal-head">
               <span className="goal-label">{r.label}</span>
-              <span className={`num goal-val${r.behind ? ' red' : ''}`}>{r.ist}<small>/{r.ziel}</small></span>
+              <span className={`num goal-val${r.behind ? ' red' : r.ist >= r.ziel ? ' good' : ''}`}>{r.ist}<small>/{r.ziel}</small></span>
             </div>
-            <Bar value={r.ist} max={Math.max(r.ziel, r.ist)} soll={r.soll} behind={r.behind} />
+            <Bar value={r.ist} max={Math.max(r.ziel, r.ist)} soll={r.soll} behind={r.behind} done={r.ist >= r.ziel} />
             <div className={`small${r.behind ? ' red' : ' muted'}`}>
               {r.rest > 0 ? `noch ${r.rest}${r.perDay !== null ? ` · ${fmt1(r.perDay)} pro Tag` : ''}` : 'erreicht ✓'}
               {r.behind && ` · Soll ${fmt1(r.soll)}`}

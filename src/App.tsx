@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { type Day, type DayMap, type DayRecord, type MonthCfg, type MonthCfgs, type Settings, defaultSettings, forMonth, isDeleted } from './lib/model';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type Day, type DayMap, type DayRecord, type MonthCfg, type MonthCfgs, type Settings, defaultSettings, emptyDay, forMonth, isDeleted, liveDay } from './lib/model';
+import { type Celebration, type Ctx, celebrations } from './lib/gamify';
+import { haptic } from './lib/haptics';
+import { Celebrate, TabIcon } from './fx';
 import { getMeta, loadDays, putDay, putDays, requestPersist, setMeta } from './lib/db';
 import { periodOf, todayKey } from './lib/dates';
 import { buildExport, isLegacyDay, isLegacySettings, mergeCfgs, mergeDays, parseImport, sanitizeCfgs, sanitizeDay, sanitizeSettings } from './lib/importExport';
@@ -9,17 +12,17 @@ import { needsInstallHint } from './lib/platform';
 import { InstallHint } from './components';
 import { Overview } from './views/Overview';
 import { DayEntry } from './views/DayEntry';
-import { MonthTable } from './views/MonthTable';
-import { Weekdays } from './views/Weekdays';
+import { History } from './views/History';
+import { Today } from './views/Today';
 import { SettingsView } from './views/Settings';
 import { Setup } from './views/Setup';
 
-export type Tab = 'uebersicht' | 'tag' | 'tabelle' | 'woche' | 'einst';
+export type Tab = 'heute' | 'tag' | 'monat' | 'verlauf' | 'einst';
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'uebersicht', label: 'Übersicht' },
+  { id: 'heute', label: 'Heute' },
+  { id: 'monat', label: 'Monat' },
   { id: 'tag', label: 'Tag' },
-  { id: 'tabelle', label: 'Tabelle' },
-  { id: 'woche', label: 'Woche' },
+  { id: 'verlauf', label: 'Verlauf' },
   { id: 'einst', label: 'Mehr' },
 ];
 const BACKUP_DAYS = 7;
@@ -36,6 +39,10 @@ export interface Store {
   days: DayMap;
   today: string;
   saveDay: (k: string, d: Day) => Promise<void>;
+  /** Schnelleingabe: Tag sofort ändern (ohne Verzögerung); `quiet` = keine Meilenstein-Feier */
+  bump: (k: string, fn: (d: Day) => Day, quiet?: boolean) => Promise<void>;
+  /** Kontext für Serien/Rekorde (stabil, solange sich Einstellungen nicht ändern) */
+  ctx: Ctx;
   deleteDay: (k: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
   saveMonthCfg: (ym: string, cfg: MonthCfg) => Promise<void>;
@@ -78,7 +85,8 @@ export function App() {
   const [syncUrl, setSyncUrlState] = useState('');
   const [syncState, setSyncState] = useState('');
   const [today, setToday] = useState(todayKey());
-  const [tab, setTab] = useState<Tab>('tag');
+  const [tab, setTab] = useState<Tab>('heute');
+  const [party, setParty] = useState<(Celebration & { id: number }) | null>(null);
   const [date, setDate] = useState(today);
   const [month, setMonth] = useState(periodOf(today));
   const [toastState, setToastState] = useState<{ id: number; msg: string; action?: ToastAction } | null>(null);
@@ -193,6 +201,22 @@ export function App() {
     queueSync([k]);
   }, [queueSync, persistCfgs]);
 
+  const ctx = useMemo<Ctx>(() => ({
+    sFor: (ym) => forMonth(settings, cfgs, ym),
+    period: (k) => periodOf(k, settings.periodStart),
+  }), [settings, cfgs]);
+
+  const bump = useCallback(async (k: string, fn: (d: Day) => Day, quiet = false) => {
+    const before = daysRef.current;
+    const cur = liveDay(before[k]) ?? emptyDay();
+    await writeDay(k, { ...fn({ ...cur, cnt: { ...cur.cnt }, checks: { ...cur.checks } }), ts: Date.now() });
+    if (quiet) return;
+    const s = settingsRef.current;
+    const c: Ctx = { sFor: (ym) => forMonth(s, cfgsRef.current, ym), period: (x) => periodOf(x, s.periodStart) };
+    const ev = celebrations(before, daysRef.current, k, c, todayKey())[0];
+    if (ev) { haptic(true); setParty({ ...ev, id: Date.now() }); }
+  }, [writeDay]);
+
   const exportJson = useCallback(() => JSON.stringify(buildExport(settingsRef.current, daysRef.current, cfgsRef.current), null, 1), []);
   const markBackup = useCallback(async () => { const n = Date.now(); setLastBackup(n); await setMeta('lastBackup', n); }, []);
 
@@ -201,6 +225,8 @@ export function App() {
     settingsFor: (ym) => forMonth(settings, cfgs, ym),
     period: (k) => periodOf(k, settings.periodStart),
     saveDay: (k, d) => writeDay(k, { ...d, ts: Date.now() }),
+    bump,
+    ctx,
     deleteDay: async (k) => {
       const prev = daysRef.current[k];
       await writeDay(k, { del: true, ts: Date.now() });
@@ -209,7 +235,7 @@ export function App() {
     saveSettings,
     saveMonthCfg,
     applyTemplate,
-    finishSetup: async (s) => { await applyTemplate(s); setNeedsSetup(false); setTab('tag'); },
+    finishSetup: async (s) => { await applyTemplate(s); setNeedsSetup(false); setTab('heute'); },
     exportJson,
     markBackup,
     exportFile: async () => {
@@ -238,6 +264,7 @@ export function App() {
     },
   };
 
+  const closeParty = useCallback(() => setParty(null), []);
   const openDay = (k: string) => { setDate(k); setTab('tag'); window.scrollTo(0, 0); };
 
   const toastEl = toastState && (
@@ -254,11 +281,11 @@ export function App() {
   if (needsSetup) return <><main className="app"><Setup store={store} /></main>{toastEl}</>;
 
   const backupDue = Object.keys(days).length > 0 && (!lastBackup || Date.now() - lastBackup > BACKUP_DAYS * 864e5);
-  const dayView = <DayEntry store={store} date={date} setDate={setDate} />;
+  const todayView = <Today store={store} openDay={openDay} />;
   const other = (t: Tab) => {
     switch (t) {
-      case 'tabelle': return <MonthTable store={store} month={month} setMonth={setMonth} openDay={openDay} />;
-      case 'woche': return <Weekdays store={store} month={month} setMonth={setMonth} />;
+      case 'tag': return <DayEntry store={store} date={date} setDate={setDate} />;
+      case 'verlauf': return <History store={store} month={month} setMonth={setMonth} openDay={openDay} />;
       case 'einst': return <SettingsView store={store} month={month} />;
       default: return <Overview store={store} month={month} setMonth={setMonth} />;
     }
@@ -276,19 +303,25 @@ export function App() {
         )}
         {wide ? (
           <div className="cols">
-            <div>{dayView}</div>
-            <div>{other(tab === 'tag' ? 'uebersicht' : tab)}</div>
+            <div>{todayView}</div>
+            <div>{other(tab === 'heute' ? 'monat' : tab)}</div>
           </div>
-        ) : tab === 'tag' ? dayView : other(tab)}
+        ) : tab === 'heute' ? todayView : other(tab)}
       </main>
       <nav className="tabs">
-        {TABS.filter((t) => !(wide && t.id === 'tag')).map((t) => (
-          <button type="button" key={t.id} className={tab === t.id || (wide && tab === 'tag' && t.id === 'uebersicht') ? 'on' : ''} onClick={() => { setTab(t.id); window.scrollTo(0, 0); }}>
-            {t.label}
-          </button>
-        ))}
+        {TABS.filter((t) => !(wide && t.id === 'heute')).map((t) => {
+          const on = tab === t.id || (wide && tab === 'heute' && t.id === 'monat');
+          return (
+            <button type="button" key={t.id} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined}
+              onClick={() => { if (t.id === 'tag' && tab !== 'tag') setDate(todayKey()); setTab(t.id); window.scrollTo(0, 0); }}>
+              <TabIcon id={t.id} />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </nav>
       {toastEl}
+      {party && <Celebrate ev={party} onDone={closeParty} />}
     </>
   );
 }

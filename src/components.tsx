@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
-export function Bar({ value, max, soll, behind, marks = [] }: { value: number; max: number; soll?: number; behind?: boolean; marks?: { at: number; label: string }[] }) {
+export function Bar({ value, max, soll, behind, done, marks = [] }: { value: number; max: number; soll?: number; behind?: boolean; done?: boolean; marks?: { at: number; label: string }[] }) {
   const p = (x: number) => `${Math.max(0, Math.min(100, max > 0 ? (x / max) * 100 : 0))}%`;
   return (
     <div className="bar" role="img" aria-label={`${Math.round(value)} von ${max}`}>
-      <div className={`bar-fill${behind ? ' behind' : ''}`} style={{ width: p(value) }} />
+      <div className={`bar-fill${behind ? ' behind' : done ? ' done' : ''}`} style={{ width: p(value) }} />
       {marks.map((m) => (
         <div key={m.label} className="bar-mark" style={{ left: p(m.at) }}><span>{m.label}</span></div>
       ))}

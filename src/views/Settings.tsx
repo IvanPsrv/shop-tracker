@@ -42,6 +42,25 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
 
   return (
     <div className="stack">
+      <Section title="Daten & Teilen">
+        <p className="small muted">
+          Speicher: {store.persisted === true ? 'dauerhaft (persistent) ✓' : store.persisted === false ? 'nicht dauerhaft – App zum Homescreen hinzufügen und regelmäßig sichern!' : 'Status unbekannt'}
+          <br />Letztes Backup: {store.lastBackup ? new Date(store.lastBackup).toLocaleString('de-DE') : 'noch nie'}
+        </p>
+        <div className="grid2 actions-grid">
+          <button type="button" className="btn inv" onClick={store.exportFile}>Backup sichern</button>
+          <button type="button" className="btn" onClick={async () => {
+            const ok = await copyText(store.exportJson());
+            if (ok) await store.markBackup();
+            store.toast(ok ? 'JSON kopiert' : 'Kopieren fehlgeschlagen');
+          }}>JSON kopieren</button>
+          <button type="button" className="btn" onClick={async () => store.toast((await copyText(monthShareText(month, store.days, store.settingsFor(month), store.today))) ? 'Monat kopiert' : 'Kopieren fehlgeschlagen')}>
+            Monat für Chat
+          </button>
+          <button type="button" className="btn" onClick={() => document.getElementById('import')?.scrollIntoView({ behavior: 'smooth' })}>Import…</button>
+        </div>
+      </Section>
+
       <Section title="Ziele & Provision">
         <MonthNav label={fmtMonth(m)} sub={fmtRange(m, s.periodStart)} onPrev={() => setM(addMonths(m, -1))} onNext={() => setM(addMonths(m, 1))} />
         <p className="small muted">
@@ -85,24 +104,7 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
         <RuleFields s={s} onChange={(p) => store.saveSettings({ ...s, ...p })} />
       </Section>
 
-      <Section title="Datensicherung">
-        <p className="small muted">
-          Speicher: {store.persisted === true ? 'dauerhaft (persistent) ✓' : store.persisted === false ? 'nicht dauerhaft – App zum Homescreen hinzufügen und regelmäßig sichern!' : 'Status unbekannt'}
-          <br />Letztes Backup: {store.lastBackup ? new Date(store.lastBackup).toLocaleString('de-DE') : 'noch nie'}
-        </p>
-        <div className="stack">
-          <button type="button" className="btn inv" onClick={store.exportFile}>JSON-Backup teilen / speichern</button>
-          <button type="button" className="btn" onClick={async () => {
-            const ok = await copyText(store.exportJson());
-            if (ok) await store.markBackup();
-            store.toast(ok ? 'JSON kopiert' : 'Kopieren fehlgeschlagen');
-          }}>JSON kopieren</button>
-          <button type="button" className="btn" onClick={async () => store.toast((await copyText(monthShareText(month, store.days, store.settingsFor(month), store.today))) ? 'Monat kopiert' : 'Kopieren fehlgeschlagen')}>
-            Monat für Chat kopieren
-          </button>
-        </div>
-      </Section>
-
+      <div id="import" />
       <Section title="Import">
         <p className="small muted">Pro Tag gewinnt der neuere Stand. Gelöschte Tage bleiben gelöscht. Zahlen werden geprüft, unbekannte Felder ignoriert.</p>
         <div className="toggles">
