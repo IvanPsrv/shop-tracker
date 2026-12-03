@@ -21,7 +21,7 @@ describe('Import', () => {
   it('liest das ursprüngliche Format (v1) und wandelt es um', () => {
     const r = parseImport(JSON.stringify(sample));
     const { kvTicket: _k, ...rest } = sample.settings;
-    expect(r.settings).toEqual({ ...rest, cats: DEFAULT_CATS, basics: DEFAULT_BASICS, state: 'NI', periodStart: 1, vvlPlus: 0, bonus: 0, pushMode: 'above' });
+    expect(r.settings).toEqual({ ...rest, cats: DEFAULT_CATS, basics: DEFAULT_BASICS, state: 'NI', periodStart: 1, vvlPlus: 0, bonus: 0, pushMode: 'above', hours: { week: 0, start: '', end: '', pause: 0 } });
     expect(r.days['2026-12-02']).toEqual(emptyDay());
     expect(r.cfgs).toEqual({});
     expect(r.skipped).toEqual([]);
@@ -29,7 +29,7 @@ describe('Import', () => {
   it('v1-Tag: Zahlen landen in cnt, Basics bleiben erhalten, Zeitstempel unverändert', () => {
     const d = sanitizeDay(v1day) as Day;
     expect(d).toEqual({ ts: 7, cnt: { neu: 1, vvl: 5, kv: 2, handy: 1 }, anrufe: 10, termine: 3, vvlplus: 2, prov: 37,
-      checks: { doku: true, zeit: true, rein: true, handyfrei: true }, energy: 4, note: 'gut', frei: false });
+      checks: { doku: true, zeit: true, rein: true, handyfrei: true }, energy: 4, note: 'gut', frei: false, start: '', end: '', pause: 0 });
     expect(isLegacyDay(v1day)).toBe(true);
     expect(isLegacyDay(d)).toBe(false);
     expect(isLegacyDay({ del: true, ts: 1 })).toBe(false);
@@ -149,5 +149,18 @@ describe('Tarife prüfen', () => {
     expect(st.rates).toEqual({ neu: 12, 'push.neu': 25 });
     expect(st.pushMode).toBe('all');
     expect(sanitizeSettings({}).pushMode).toBe('above');
+  });
+});
+
+describe('Arbeitszeit', () => {
+  it('Uhrzeiten werden geprüft, Pause begrenzt', () => {
+    const d = sanitizeDay({ ts: 1, start: '09:00', end: '25:00', pause: 9999 }) as Day;
+    expect(d.start).toBe('09:00');
+    expect(d.end).toBe('');
+    expect(d.pause).toBe(600);
+  });
+  it('Vorlage überträgt keine persönlichen Arbeitszeiten', () => {
+    const st = sanitizeSettings({ hours: { week: 40, start: '09:00', end: '18:00', pause: 60 } });
+    expect(st.hours).toEqual({ week: 40, start: '09:00', end: '18:00', pause: 60 });
   });
 });

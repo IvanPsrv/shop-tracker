@@ -6,7 +6,7 @@ import { copyText } from '../lib/clip';
 import { monthShareText } from '../lib/share';
 import { decodeTemplate, encodeTemplate, templateMessage } from '../lib/template';
 import { appUrl } from '../lib/platform';
-import { MonthNav, Section } from '../components';
+import { MonthNav, NumField, Section, TimeField } from '../components';
 import { BasicEditor, CatEditor, GoalFields, PushFields, RateFields, RuleFields } from './fields';
 
 export function SettingsView({ store, month }: { store: Store; month: string }) {
@@ -66,6 +66,19 @@ export function SettingsView({ store, month }: { store: Store; month: string }) 
       <Section title="Basics (tägliche Checkliste)">
         <p className="small muted">Was du jeden Tag abhaken willst, z. B. für eine Prämie. Leer lassen = keine Basics.</p>
         <BasicEditor basics={s.basics} cats={s.cats} onChange={(basics) => store.saveSettings({ ...s, basics })} />
+      </Section>
+
+      <Section title="Arbeitszeit">
+        <p className="small muted">Persönlich, wird nicht mit der Team-Vorlage geteilt. Wochenstunden laut Vertrag für dein Stundenkonto (0 = aus).</p>
+        <div className="grid2">
+          <NumField label="Stunden pro Woche" value={s.hours.week} onChange={(n) => store.saveSettings({ ...s, hours: { ...s.hours, week: Math.min(80, n) } })} />
+          <NumField label="Standard-Pause min" int value={s.hours.pause} onChange={(n) => store.saveSettings({ ...s, hours: { ...s.hours, pause: Math.min(600, n) } })} />
+          <TimeField label="Standardschicht von" value={s.hours.start} onChange={(v) => store.saveSettings({ ...s, hours: { ...s.hours, start: v } })} />
+          <TimeField label="bis" value={s.hours.end} onChange={(v) => store.saveSettings({ ...s, hours: { ...s.hours, end: v } })} />
+        </div>
+        {s.hours.week > 0 && (
+          <p className="small muted">Soll pro Arbeitstag: {(s.hours.week / Math.max(1, (s.sat ? 6 : 5) - s.free)).toLocaleString('de-DE', { maximumFractionDigits: 2 })} h ({s.hours.week} h ÷ {Math.max(1, (s.sat ? 6 : 5) - s.free)} Arbeitstage pro Woche)</p>
+        )}
       </Section>
 
       <Section title="Regeln">

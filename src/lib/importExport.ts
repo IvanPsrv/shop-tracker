@@ -1,5 +1,5 @@
 import { ACTIVITY_KEYS, type Basic, type Category, DEFAULT_BASICS, DEFAULT_CATS, type DayMap, type DayRecord, type Goals, LABEL_MAX, MAX_BASICS, MAX_CATS, MAX_TARIFFS, type Tariff,
-  type MonthCfgs, NOTE_MAX, type Rates, type Settings, defaultSettings, emptyDay, emptyGoals, emptyRates, isValidId } from './model';
+  type MonthCfgs, NOTE_MAX, isTime, type Rates, type Settings, defaultSettings, emptyDay, emptyGoals, emptyRates, isValidId } from './model';
 import { isStateCode, isValidKey, isValidMonth, monthOf } from './dates';
 
 /** Felder des alten Formats (v1), die in `cnt` übernommen werden */
@@ -53,6 +53,9 @@ export function sanitizeDay(raw: unknown): DayRecord | null {
   d.energy = Math.min(5, num(raw.energy, 0, true));
   d.note = typeof raw.note === 'string' ? raw.note.slice(0, NOTE_MAX) : '';
   d.frei = raw.frei === true;
+  if (isTime(raw.start)) d.start = raw.start;
+  if (isTime(raw.end)) d.end = raw.end;
+  d.pause = Math.min(600, num(raw.pause, 0, true));
   return d;
 }
 
@@ -122,6 +125,10 @@ export function sanitizeSettings(raw: unknown): Settings {
   s.vvlPlus = Math.min(100, num(raw.vvlPlus, 0));
   s.bonus = num(raw.bonus, 0);
   if (raw.pushMode === 'all') s.pushMode = 'all';
+  if (isObj(raw.hours)) {
+    const h = raw.hours;
+    s.hours = { week: Math.min(80, num(h.week, 0)), start: isTime(h.start) ? h.start : '', end: isTime(h.end) ? h.end : '', pause: Math.min(600, num(h.pause, 0, true)) };
+  }
   return s;
 }
 

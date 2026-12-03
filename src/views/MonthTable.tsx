@@ -1,8 +1,8 @@
 import type { Store } from '../App';
 import { addMonths, dow, fmtMonth, fmtRange, holidayName, isWorkday, parseKey, periodKeys, WD_SHORT } from '../lib/dates';
 import { checkCount, dayProv, monthStats, tickets } from '../lib/calc';
-import { VVL_ID, catCount, hasCat, liveDay } from '../lib/model';
-import { MonthNav, fmtEur } from '../components';
+import { VVL_ID, catCount, dayHours, hasCat, liveDay } from '../lib/model';
+import { MonthNav, fmt1, fmtEur } from '../components';
 
 export function MonthTable({ store, month, setMonth, openDay }: { store: Store; month: string; setMonth: (m: string) => void; openDay: (k: string) => void }) {
   const { days, today } = store;
@@ -10,7 +10,8 @@ export function MonthTable({ store, month, setMonth, openDay }: { store: Store; 
   const m = monthStats(month, days, s, today);
   const plus = hasCat(s, VVL_ID);
   const nb = s.basics.length;
-  const cols = 2 + s.cats.length + (plus ? 1 : 0) + 1 + (nb ? 1 : 0);
+  const hrsCol = m.hours.days > 0;
+  const cols = 2 + s.cats.length + (plus ? 1 : 0) + 1 + (nb ? 1 : 0) + (hrsCol ? 1 : 0);
   const cross = s.periodStart > 1;
   return (
     <div className="stack">
@@ -21,7 +22,7 @@ export function MonthTable({ store, month, setMonth, openDay }: { store: Store; 
             <tr>
               <th>Tag</th><th>Tick.</th>
               {s.cats.map((c) => <th key={c.id}>{c.label}</th>)}
-              {plus && <th>VVL+</th>}<th>Anr.</th><th>€</th>{nb > 0 && <th>Basics</th>}
+              {plus && <th>VVL+</th>}<th>Anr.</th><th>€</th>{hrsCol && <th>Std.</th>}{nb > 0 && <th>Basics</th>}
             </tr>
           </thead>
           <tbody>
@@ -39,6 +40,7 @@ export function MonthTable({ store, month, setMonth, openDay }: { store: Store; 
                       {s.cats.map((c) => <td key={c.id}>{catCount(d, c)}</td>)}
                       {plus && <td>{d.vvlplus}</td>}<td>{d.anrufe}</td>
                       <td>{Math.round(dayProv(d, s))}{d.prov === null ? '*' : ''}</td>
+                      {hrsCol && <td>{dayHours(d) ? fmt1(dayHours(d)) : ''}</td>}
                       {nb > 0 && <td>{checkCount(d, s)}/{nb}</td>}
                     </>
                   ) : d?.frei ? (
@@ -55,7 +57,7 @@ export function MonthTable({ store, month, setMonth, openDay }: { store: Store; 
               <td>Σ</td><td><b>{m.sums.tickets}</b></td>
               {s.cats.map((c) => <td key={c.id}>{m.sums.cnt[c.id] ?? 0}</td>)}
               {plus && <td>{m.sums.vvlplus}</td>}<td>{m.sums.anrufe}</td>
-              <td>{Math.round(m.prov)}</td>{nb > 0 && <td>{m.basics.allDone}/{m.basics.counted}</td>}
+              <td>{Math.round(m.prov)}</td>{hrsCol && <td>{fmt1(m.hours.total)}</td>}{nb > 0 && <td>{m.basics.allDone}/{m.basics.counted}</td>}
             </tr>
           </tfoot>
         </table>

@@ -11,6 +11,7 @@ export function Weekdays({ store, month, setMonth }: { store: Store; month: stri
     .filter((r) => store.settings.sat || r.dow !== 6)
     .filter((r) => r.dow !== 0 || r.n > 0);
   const plus = hasCat(store.settings, VVL_ID);
+  const hasH = rows.some((r) => r.provPerHour !== null);
   const maxT = Math.max(1, ...rows.map((r) => r.tickets));
   return (
     <div className="stack">
@@ -22,7 +23,7 @@ export function Weekdays({ store, month, setMonth }: { store: Store; month: stri
       <section className="card">
         <h2>Durchschnitt pro Wochentag</h2>
         <table className="tbl num wd">
-          <thead><tr><th>Tag</th><th>n</th><th>Ø Tickets</th><th>Ø €</th>{plus && <th>VVL+</th>}</tr></thead>
+          <thead><tr><th>Tag</th><th>n</th><th>Ø Tickets</th><th>Ø €</th>{hasH && <th>€/h</th>}{plus && <th>VVL+</th>}</tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.dow}>
@@ -33,7 +34,7 @@ export function Weekdays({ store, month, setMonth }: { store: Store; month: stri
                   {r.n ? fmt1(r.tickets) : '–'}
                 </td>
                 <td>{r.n ? Math.round(r.prov) : '–'}</td>
-                {plus && <td>{fmtPct(r.vvlPlusQuote)}</td>}
+                {hasH && <td>{r.provPerHour !== null ? Math.round(r.provPerHour) : '–'}</td>}{plus && <td>{fmtPct(r.vvlPlusQuote)}</td>}
               </tr>
             ))}
           </tbody>

@@ -4,7 +4,7 @@ import { FORECAST_MIN_DAYS, kvPipeline, monthStats } from '../lib/calc';
 import { KV_ID, VVL_ID, goal, hasCat } from '../lib/model';
 import { copyText } from '../lib/clip';
 import { coachText, monthShareText } from '../lib/share';
-import { Bar, MonthNav, Section, fmt1, fmtEur, fmtPct } from '../components';
+import { Bar, MonthNav, Section, fmt1, fmtEur, fmtH, fmtPct } from '../components';
 
 export function Overview({ store, month, setMonth }: { store: Store; month: string; setMonth: (m: string) => void }) {
   const { days, today } = store;
@@ -63,6 +63,21 @@ export function Overview({ store, month, setMonth }: { store: Store; month: stri
           </div>
         ))}
       </Section>
+
+      {m.hours.days > 0 && (
+        <Section title="Arbeitszeit" right={<span className="num strong">{fmtH(m.hours.total)}</span>}>
+          <div className="chain num">
+            <div><b>{m.hours.provPerHour !== null ? fmtEur(Math.round(m.hours.provPerHour)) : '–'}</b><small>pro Stunde</small></div>
+            <div><b>{m.hours.ticketsPerHour !== null ? fmt1(m.hours.ticketsPerHour) : '–'}</b><small>Tickets/h</small></div>
+            {m.hours.saldo !== null && <div><b>{m.hours.saldo >= 0 ? '+' : '−'}{fmtH(Math.abs(m.hours.saldo))}</b><small>Stundenkonto</small></div>}
+          </div>
+          <p className="small muted">
+            {m.hours.days} Tage erfasst · Ø {fmtH(m.hours.total / m.hours.days)} pro Tag
+            {m.hours.perDay !== null && ` · Soll ${fmtH(m.hours.perDay)} pro Tag`}
+            {m.hours.perDay === null && ' · Für das Stundenkonto: Mehr → Arbeitszeit → Stunden pro Woche'}
+          </p>
+        </Section>
+      )}
 
       {push && (
         <Section title="PUSH" right={<span className={`num strong${push.unlocked ? '' : ' muted'}`}>{push.unlocked ? `+${fmtEur(Math.round(push.bonus))}` : 'gesperrt'}</span>}>

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Store } from '../App';
-import { ACTIVITY_LABELS, type Category, type Day, KV_ID, NOTE_MAX, VVL_ID, catCount, count, emptyDay, findCat, hasCat, liveDay } from '../lib/model';
+import { ACTIVITY_LABELS, type Category, type Day, KV_ID, NOTE_MAX, VVL_ID, catCount, count, dayHours, emptyDay, findCat, hasCat, liveDay } from '../lib/model';
 import { WD_SHORT, addDays, dow, fmtDate, holidayName, isWorkday } from '../lib/dates';
 import { type DayTarget, checkCount, dayProv, dayTargets, estimateProv, tickets } from '../lib/calc';
 import { copyText } from '../lib/clip';
 import { dayShareText } from '../lib/share';
-import { Counter, fmtEur } from '../components';
+import { Counter, NumField, TimeField, fmtEur, fmtH } from '../components';
 
 const SAVE_DELAY = 700;
 const hhmm = (t: number) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -15,7 +15,9 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
   const { days, today } = store;
   const s = store.settingsFor(store.period(date));
   const stored = liveDay(days[date]);
-  const [draft, setDraft] = useState<Day>(() => stored ?? emptyDay());
+  const [draft, setDraftState] = useState<Day>(() => stored ?? emptyDay());
+  const draftRef = useRef(draft);
+  const setDraft = (d: Day) => { draftRef.current = d; setDraftState(d); };
   const [status, setStatus] = useState<string>(stored?.ts ? `gespeichert ${hhmm(stored.ts)}` : '');
   const [provText, setProvText] = useState(provToText(stored?.prov ?? null));
   const [confirmDel, setConfirmDel] = useState(false);
@@ -70,11 +72,11 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
   }, []);
 
   const update = (patch: Partial<Day>) => {
-    setDraft((cur) => {
-      const next = { ...cur, ...patch, ts: Date.now() };
-      pending.current = { k: date, d: next };
-      return next;
-    });
+    // Synchron festhalten, damit ein gleichzeitiges Neuladen der Tage die Eingabe nicht überschreibt
+    const next = { ...draftRef.current, ...patch, ts: Date.now() };
+    draftRef.current = next;
+    pending.current = { k: date, d: next };
+    setDraft(next);
     setStatus('…');
     if (timer.current) clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, SAVE_DELAY);
@@ -92,7 +94,11 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
   const exists = !!stored || !!pending.current;
   const targets = draft.frei ? null : dayTargets(date, days, s);
   const actual = (k: DayTarget['key']) => (k === 'prov' ? dayProv(draft, s) : k === 'tickets' ? tickets(draft, s) : (() => { const c = findCat(s, k); return c ? catCount(draft, c) : count(draft, k); })());
-  const setCnt = (id: string, v: number) => update({ cnt: { ...draft.cnt, [id]: v } });
+  const hrs = dayHours(draft);
+  const std = !!(s.hours.start && s.hours.end);
+  // Beim ersten Eintragen einer Uhrzeit die Standard-Pause übernehmen
+  const setTime = (p: Partial<Day>) => { const c = draftRef.current; update(!c.start && !c.end && !c.pause && s.hours.pause ? { ...p, pause: s.hours.pause } : p); };
+  const setCnt = (id: string, v: number) => update({ cnt: { ...draftRef.current.cnt, [id]: v } });
   const catSub = (c: Category) => (!c.ticket ? '(kein Ticket)' : c.id === KV_ID ? '(Rückruf)' : undefined);
   const catCounter = (c: Category) => <Counter key={c.id} label={c.label} sub={catSub(c)} value={count(draft, c.id)} onChange={(v) => setCnt(c.id, v)} />;
   // Kategorien ohne Tarife nebeneinander, Kategorien mit Tarifen als eigener Block
@@ -174,6 +180,28 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
             </div>
           </section>
           <section className="card">
+            <div className="card-head">
+              <h2>Arbeitszeit</h2>
+              <span className="num strong">{hrs > 0 ? fmtH(hrs) : '–'}</span>
+            </div>
+            <div className="grid3">
+              <TimeField label="Von" value={draft.start} onChange={(v) => setTime({ start: v })} />
+              <TimeField label="Bis" value={draft.end} onChange={(v) => setTime({ end: v })} />
+              <NumField key={`pause-${date}`} label="Pause min" int value={draft.pause} onChange={(n) => update({ pause: Math.min(600, n) })} />
+            </div>
+            {!draft.start && !draft.end && std && (
+              <button type="button" className="btn small top" onClick={() => update({ start: s.hours.start, end: s.hours.end, pause: s.hours.pause })}>
+                Standardschicht {s.hours.start}–{s.hours.end} eintragen
+              </button>
+            )}
+            {hrs > 0 && (
+              <p className="small muted">
+                {fmtEur(Math.round(dayProv(draft, s) / hrs))} pro Stunde · {(tickets(draft, s) / hrs).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Tickets pro Stunde
+              </p>
+            )}
+            {draft.start && draft.end && hrs === 0 && <p className="small red">„Bis“ muss nach „Von“ liegen (abzüglich Pause).</p>}
+          </section>
+          <section className="card">
             <label className="field">
               <span>Provision laut Live-Report (€)</span>
               <input type="text" inputMode="decimal" className="num" value={provText} placeholder={`leer = Schätzung ${fmtEur(est)}`} onChange={(e) => onProv(e.target.value)} />
@@ -187,7 +215,7 @@ export function DayEntry({ store, date, setDate }: { store: Store; date: string;
                 {s.basics.map((b) => {
                   const on = !!draft.checks[b.id];
                   return (
-                    <button type="button" key={b.id} className={`toggle${on ? ' on' : ''}`} aria-pressed={on} onClick={() => update({ checks: { ...draft.checks, [b.id]: !on } })}>
+                    <button type="button" key={b.id} className={`toggle${on ? ' on' : ''}`} aria-pressed={on} onClick={() => update({ checks: { ...draftRef.current.checks, [b.id]: !draftRef.current.checks[b.id] } })}>
                       <span className="tick">{on ? '✓' : ''}</span>{b.label}
                     </button>
                   );

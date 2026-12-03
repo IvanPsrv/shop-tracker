@@ -104,7 +104,9 @@ export function App() {
         const migrated: DayMap = {};
         for (const [k, r] of Object.entries(d)) if (isLegacyDay(r)) { const x = sanitizeDay(r); if (x) migrated[k] = x; }
         if (Object.keys(migrated).length) await putDays(migrated);
-        const all = { ...d, ...migrated };
+        // Alle Tage im Speicher ins aktuelle Format bringen (neue Felder ergänzen), ohne sie neu zu schreiben.
+        const all: DayMap = {};
+        for (const [k, r] of Object.entries({ ...d, ...migrated })) { const x = sanitizeDay(r); if (x) all[k] = x; }
         daysRef.current = all;
         setDays(all);
         if (s) {
@@ -171,7 +173,9 @@ export function App() {
     await persistCfgs({ ...cfgsRef.current, [ym]: cfg });
     if (ym >= periodOf(todayKey(), settingsRef.current.periodStart)) await saveSettings({ ...settingsRef.current, goals: cfg.goals, rates: cfg.rates });
   }, [persistCfgs, saveSettings]);
-  const applyTemplate = useCallback(async (s: Settings) => {
+  const applyTemplate = useCallback(async (tpl: Settings) => {
+    // Arbeitszeit-Einstellungen sind persönlich und nicht Teil der Vorlage
+    const s = { ...tpl, hours: settingsRef.current.hours };
     await saveSettings(s);
     await saveMonthCfg(periodOf(todayKey(), s.periodStart), { goals: s.goals, rates: s.rates });
   }, [saveSettings, saveMonthCfg]);

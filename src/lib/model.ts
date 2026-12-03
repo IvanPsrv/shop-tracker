@@ -33,7 +33,7 @@ export const LABEL_MAX = 20;
 /** Feldnamen, die keine Kategorie/Basic-id sein dürfen (Ziele, Sync-Spalten) */
 export const RESERVED_IDS = new Set([
   'tickets', 'provmin', 'provmax', 'provMin', 'provMax', 'datum', 'ts', 'frei', 'anrufe', 'termine', 'vvlplus',
-  'prov', 'prov_report', 'provision', 'energie', 'notiz', 'geloescht', 'cnt', 'checks', 'note', 'energy', 'push',
+  'prov', 'prov_report', 'provision', 'energie', 'notiz', 'geloescht', 'cnt', 'checks', 'note', 'energy', 'push', 'start', 'ende', 'end', 'pause', 'stunden', 'hours',
 ]);
 export const isValidId = (x: unknown): x is string => typeof x === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(x) && !RESERVED_IDS.has(x);
 
@@ -67,6 +67,10 @@ export interface Day {
   energy: number;
   note: string;
   frei: boolean;
+  /** Arbeitszeit 'HH:MM' ('' = nicht erfasst) und Pause in Minuten */
+  start: string;
+  end: string;
+  pause: number;
 }
 export interface Deleted { del: true; ts: number }
 export type DayRecord = Day | Deleted;
@@ -107,7 +111,20 @@ export interface Settings {
   bonus: number;
   /** PUSH: freigeschaltet, wenn alle Kategorie-Ziele erreicht sind */
   pushMode: PushMode;
+  /** Persönlich (nicht Teil der Team-Vorlage): Vertragsstunden pro Woche (0 = aus) und Standardschicht */
+  hours: HoursCfg;
 }
+export interface HoursCfg { week: number; start: string; end: string; pause: number }
+export const emptyHours = (): HoursCfg => ({ week: 0, start: '', end: '', pause: 0 });
+export const isTime = (x: unknown): x is string => typeof x === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(x);
+const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** Netto-Arbeitsstunden aus Von/Bis/Pause (0, wenn unvollständig) */
+export function shiftHours(start: string | undefined, end: string | undefined, pause = 0): number {
+  if (!isTime(start) || !isTime(end)) return 0;
+  const m = mins(end) - mins(start) - (pause || 0);
+  return m > 0 ? m / 60 : 0;
+}
+export const dayHours = (d: Day) => (d.frei ? 0 : shiftHours(d.start, d.end, d.pause));
 /** Ziele und Provisionssätze, die für einen bestimmten Monat gelten (Zielvereinbarung des Monats). */
 export interface MonthCfg { goals: Goals; rates: Rates }
 export type MonthCfgs = Record<string, MonthCfg>;
@@ -130,6 +147,7 @@ export const defaultSettings = (): Settings => ({
   vvlPlus: 0,
   bonus: 0,
   pushMode: 'above',
+  hours: emptyHours(),
 });
 
 export const hasCat = (s: Pick<Settings, 'cats'>, id: string) => s.cats.some((c) => c.id === id);
@@ -149,4 +167,7 @@ export const emptyDay = (): Day => ({
   energy: 0,
   note: '',
   frei: false,
+  start: '',
+  end: '',
+  pause: 0,
 });

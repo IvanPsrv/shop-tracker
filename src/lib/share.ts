@@ -1,9 +1,10 @@
-import { type Day, type DayMap, type Settings, VVL_ID, catCount, goal, hasCat, liveDay } from './model';
+import { type Day, type DayMap, type Settings, VVL_ID, catCount, dayHours, goal, hasCat, liveDay } from './model';
 import { dayProv, monthStats, tickets } from './calc';
 import { fmtDayLong, fmtMonth, fmtRange, periodKeys, periodOf } from './dates';
 
 const pctStr = (x: number | null) => (x === null ? '–' : `${Math.round(x * 100)} %`);
 const eur = (n: number) => `${Math.round(n * 100) / 100} €`.replace('.', ',');
+const h1 = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',');
 
 export function dayLine(k: string, d: Day | undefined, s: Settings): string {
   if (!d) return `${fmtDayLong(k)}: kein Eintrag`;
@@ -17,6 +18,8 @@ export function dayLine(k: string, d: Day | undefined, s: Settings): string {
   parts.push(`Anrufe ${d.anrufe}, Termine ${d.termine}`);
   parts.push(`Provision ${eur(dayProv(d, s))}${d.prov === null ? ' (geschätzt)' : ''}`);
   if (s.basics.length) parts.push(`Basics: ${s.basics.map((b) => `${d.checks[b.id] ? '✓' : '✗'} ${b.label}`).join(', ')}`);
+  const hrs = dayHours(d);
+  if (hrs > 0) parts.push(`Arbeitszeit ${d.start}–${d.end}${d.pause ? ` (${d.pause} min Pause)` : ''} = ${h1(hrs)} h, ${eur(dayProv(d, s) / hrs)}/h`);
   parts.push(`Energie ${d.energy ? `${d.energy}/5` : '–'}`);
   if (d.note.trim()) parts.push(`Notiz: ${d.note.trim().replace(/\s+/g, ' ')}`);
   return `${fmtDayLong(k)}: ${parts.join(' · ')}`;
@@ -36,6 +39,7 @@ export function monthLine(ym: string, days: DayMap, s: Settings, today: string):
   if (hasCat(s, VVL_ID)) parts.push(`VVL+ ${pctStr(m.vvlPlusQuote)}`);
   parts.push(`Anrufe ${m.chain.anrufe} → Termine ${m.chain.termine}${s.cats.some((c) => c.id === 'kv') ? ` → KV ${m.chain.kv}` : ''}`);
   if (s.basics.length) parts.push(`Basics ${m.basics.allDone}/${m.basics.counted} Tage komplett`);
+  if (m.hours.total > 0) parts.push(`Stunden ${h1(m.hours.total)} an ${m.hours.days} Tagen, ${eur(m.hours.provPerHour ?? 0)}/h${m.hours.saldo !== null ? `, Stundenkonto ${m.hours.saldo >= 0 ? '+' : ''}${h1(m.hours.saldo)} h` : ''}`);
   return `Monat ${periodTitle(ym, s)} (Soll ${Math.round(m.plan.fraction * 100)} %, ${m.plan.elapsed}/${m.plan.planned} Arbeitstage): ${parts.join(' · ')}`;
 }
 

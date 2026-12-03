@@ -1,4 +1,4 @@
-import { type Day, type DayMap, KV_ID, type Settings, VVL_ID, catCount, findCat, goal, hasCat, liveDay, pushKey } from './model';
+import { type Day, type DayMap, KV_ID, type Settings, VVL_ID, catCount, dayHours, findCat, goal, hasCat, liveDay, pushKey } from './model';
 import { type MonthPlan, addDays, dow, isWorkday, periodKeys, periodOf, monthPlan } from './dates';
 
 export const tickets = (d: Day, s: Pick<Settings, 'cats'>) => s.cats.reduce((n, c) => n + (c.ticket ? catCount(d, c) : 0), 0);
@@ -71,8 +71,26 @@ export interface MonthStats {
   chain: { anrufe: number; termine: number; kv: number; showRate: number | null; callsPerKv: number | null; kvMissing: number; callsPerDayNeeded: number | null };
   basics: { counted: number; allDone: number; perCheck: Record<string, number> };
   push: PushInfo | null;
+  hours: HoursInfo;
   entries: number;
 }
+
+export interface HoursInfo {
+  /** Summe Netto-Stunden */
+  total: number;
+  /** Tage mit erfasster Arbeitszeit */
+  days: number;
+  /** Provision bzw. Tickets der Tage mit Arbeitszeit pro Stunde */
+  provPerHour: number | null;
+  ticketsPerHour: number | null;
+  /** Soll-Stunden pro Arbeitstag laut Vertrag (null = keine Vertragsstunden) */
+  perDay: number | null;
+  /** Plus-/Minusstunden gegenüber Vertrag, bezogen auf die Tage mit Arbeitszeit */
+  saldo: number | null;
+}
+
+/** Arbeitstage pro Woche laut Regeln (Mo–Sa bzw. Mo–Fr minus freie Tage) */
+export const workdaysPerWeek = (s: Pick<Settings, 'sat' | 'free'>) => Math.max(1, (s.sat ? 6 : 5) - s.free);
 
 export interface PushInfo {
   /** Voraussetzungen: alle Kategorien mit Ziel */
@@ -128,12 +146,15 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
   const before = sumDays(keys.filter((k) => k < today), days, s);
 
   let provEstimatedDays = 0, entries = 0;
+  const hours = { total: 0, days: 0, prov: 0, tickets: 0 };
   const basics = { counted: 0, allDone: 0, perCheck: Object.fromEntries(s.basics.map((b) => [b.id, 0])) as Record<string, number> };
   for (const k of keys) {
     const d = liveDay(days[k]);
     if (!d) continue;
     entries++;
     if (d.prov === null && estimateProv(d, s) > 0) provEstimatedDays++;
+    const h = dayHours(d);
+    if (h > 0) { hours.total += h; hours.days++; hours.prov += dayProv(d, s); hours.tickets += tickets(d, s); }
     if (!d.frei) {
       basics.counted++;
       if (allChecks(d, s)) basics.allDone++;
@@ -197,6 +218,16 @@ export function monthStats(ym: string, days: DayMap, s: Settings, today: string)
     },
     basics,
     push,
+    hours: (() => {
+      const perDay = s.hours.week > 0 ? s.hours.week / workdaysPerWeek(s) : null;
+      return {
+        total: hours.total, days: hours.days,
+        provPerHour: hours.total > 0 ? hours.prov / hours.total : null,
+        ticketsPerHour: hours.total > 0 ? hours.tickets / hours.total : null,
+        perDay,
+        saldo: perDay !== null && hours.days > 0 ? hours.total - perDay * hours.days : null,
+      };
+    })(),
     entries,
   };
 }
@@ -239,19 +270,20 @@ export function kvPipeline(days: DayMap, today: string, s: Pick<Settings, 'cats'
   return { termine7, rate, expected: rate !== null ? Math.round(termine7 * rate) : null };
 }
 
-export interface WeekdayAvg { dow: number; n: number; tickets: number; prov: number; vvlPlusQuote: number | null }
+export interface WeekdayAvg { dow: number; n: number; tickets: number; prov: number; vvlPlusQuote: number | null; provPerHour: number | null }
 /** Durchschnitt pro Wochentag (nur erfasste, nicht freie Tage). `sFor` liefert die im Monat des Tages gültigen Einstellungen. */
 export function weekdayAverages(days: DayMap, sFor: (k: string) => Settings, filter?: (k: string) => boolean): WeekdayAvg[] {
-  const acc = Array.from({ length: 7 }, () => ({ n: 0, t: 0, p: 0, vvl: 0, plus: 0 }));
+  const acc = Array.from({ length: 7 }, () => ({ n: 0, t: 0, p: 0, vvl: 0, plus: 0, h: 0, hp: 0 }));
   for (const [k, r] of Object.entries(days)) {
     const d = liveDay(r);
     if (!d || d.frei || (filter && !filter(k))) continue;
     const s = sFor(k);
     const a = acc[dow(k)];
+    const hh = dayHours(d); if (hh > 0) { a.h += hh; a.hp += dayProv(d, s); }
     a.n++; a.t += tickets(d, s); a.p += dayProv(d, s); const vc = findCat(s, VVL_ID); a.vvl += vc ? catCount(d, vc) : 0; a.plus += d.vvlplus;
   }
   return [1, 2, 3, 4, 5, 6, 0].map((w) => {
     const a = acc[w];
-    return { dow: w, n: a.n, tickets: a.n ? a.t / a.n : 0, prov: a.n ? a.p / a.n : 0, vvlPlusQuote: pct(a.plus, a.vvl) };
+    return { dow: w, n: a.n, tickets: a.n ? a.t / a.n : 0, prov: a.n ? a.p / a.n : 0, vvlPlusQuote: pct(a.plus, a.vvl), provPerHour: a.h > 0 ? a.hp / a.h : null };
   });
 }

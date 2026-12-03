@@ -14,6 +14,8 @@ Es werden keine Kundendaten gespeichert.
   Bundesland für die Feiertage (alle 16) und Abrechnungszeitraum (z. B. 26. bis 25. statt Kalendermonat).
 - **PUSH:** Höherer Provisionssatz pro Kategorie, sobald alle Kategorie-Ziele des Monats erreicht sind. Die Übersicht zeigt, was noch fehlt,
   und rechnet den PUSH in die Provision ein (wahlweise nur für Abschlüsse über dem Ziel oder für alle Abschlüsse).
+- **Arbeitszeit:** Von/Bis/Pause pro Tag (oder Standardschicht mit einem Tipp). Auswertung: Stunden im Monat, Provision und Tickets pro Stunde,
+  Stundenkonto gegenüber den Vertragsstunden. Persönlich, nicht Teil der Team-Vorlage.
 - **Tarife:** Unter jeder Kategorie lassen sich einzelne Tarife zählen; die Übersicht zeigt, welche Tarife du wie oft verkaufst.
 - **Tagesziel:** zeigt live, wie viele Tickets, Abschlüsse pro Kategorie und wie viel € heute nötig sind, damit du im Soll bleibst.
 - **Übersicht:** Provision mit Minimum und Ziel, Soll-Marke nach echten Arbeitstagen (Feiertage des Bundeslands, freie Tage), Hochrechnung zum Monatsende, VVL+-Quote, Rückruf-Kette mit 7-Tage-KV-Fenster und Basics-Prämie.
@@ -92,6 +94,8 @@ ebenfalls (Framework „Vite“).
 ```
 
 - `cats[].tariffs` (optional): Tarife `{id,label}`; ihre Anzahl steht in `cnt` unter der Tarif-id und zählt zur Kategorie.
+- `days[…].start`/`end` (`"HH:MM"`, leer = nicht erfasst) und `pause` (Minuten); `settings.hours` = `{week, start, end, pause}`
+  (Vertragsstunden pro Woche und Standardschicht).
 - `rates["push.<id>"]`: PUSH-Satz einer Kategorie; `settings.pushMode`: `above` (nur über dem Ziel) oder `all` (alle Abschlüsse).
 - `cats`: Kategorien mit fester `id` (Kleinbuchstaben, Ziffern, `_`) und frei änderbarem Namen. Die ids `vvl` und `kv` haben Sonderrollen
   (VVL+-Quote, Rückruf-Kette). `days[…].cnt` speichert die Anzahl pro Kategorie-id, `checks` die erledigten Basics.
@@ -107,6 +111,8 @@ Beim ersten Start nach dem Update wandelt die App auch die gespeicherten Daten u
 
 - **Tickets** = Summe aller Kategorien, die „zählt als Ticket“ haben.
 - **Provision pro Tag** = Wert laut Live-Report, sonst Anzahl × Provisionssatz.
+- **Stunden** = Bis − Von − Pause. **Stundenkonto** = erfasste Stunden − Tage mit Arbeitszeit × (Wochenstunden ÷ Arbeitstage pro Woche).
+  **€ pro Stunde** = Provision der Tage mit Arbeitszeit ÷ deren Stunden.
 - **PUSH** (Monat) = erst wenn alle Kategorien mit Ziel ihr Ziel erreicht haben: (PUSH-Satz − Satz) × Abschlüsse über dem Ziel
   (bzw. × alle Abschlüsse der Kategorie); wird zur Monats-Provision addiert.
 - **Arbeitstage** = Mo–Sa (oder Mo–Fr) im Abrechnungszeitraum, ohne landesweite Feiertage des gewählten Bundeslands (Ostern wird berechnet), minus freie Tage.

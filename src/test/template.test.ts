@@ -62,3 +62,10 @@ describe('Team-Vorlage mit Tarifen und PUSH', () => {
     expect(decodeTemplate(encodeTemplate(s))).toEqual(s);
   });
 });
+
+describe('Team-Vorlage ohne persönliche Arbeitszeit', () => {
+  it('Stunden werden nicht geteilt', () => {
+    const s = { ...testSettings(), hours: { week: 38, start: '09:00', end: '18:00', pause: 30 } };
+    expect(decodeTemplate(encodeTemplate(s)).hours).toEqual({ week: 0, start: '', end: '', pause: 0 });
+  });
+});

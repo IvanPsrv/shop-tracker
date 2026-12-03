@@ -92,3 +92,12 @@ export const InstallHint = () => (
 export const fmtEur = (n: number) => `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(n)} €`;
 export const fmtPct = (x: number | null) => (x === null ? '–' : `${Math.round(x * 100)} %`);
 export const fmt1 = (n: number) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(n);
+
+/** Uhrzeit (iOS: native Auswahl) */
+export const TimeField = ({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) => (
+  <label className="field inline">
+    <span>{label}</span>
+    <input type="time" className="num time" value={value} step={300} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+  </label>
+);
+export const fmtH = (n: number) => `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(n)} h`;

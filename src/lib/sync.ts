@@ -1,4 +1,4 @@
-import { type DayMap, type Settings, catCount, liveDay } from './model';
+import { type DayMap, type Settings, catCount, dayHours, liveDay } from './model';
 import { dayProv, tickets } from './calc';
 
 /** Zeile fürs Google Sheet (Upsert per Datum). Spalten = Kategorie-/Basic-ids, neue werden im Sheet ergänzt. */
@@ -12,6 +12,7 @@ export function syncRow(k: string, days: DayMap, s: Settings) {
     tickets: tickets(d, s), vvlplus: d.vvlplus, anrufe: d.anrufe, termine: d.termine,
     prov_report: d.prov, provision: dayProv(d, s),
     ...Object.fromEntries(s.basics.map((b) => [b.id, !!d.checks[b.id]])),
+    start: d.start, ende: d.end, pause: d.pause, stunden: Math.round(dayHours(d) * 100) / 100,
     energie: d.energy, notiz: d.note,
   };
 }

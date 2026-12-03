@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dayProv, dayTargets, estimateProv, kvPipeline, monthStats, tickets, weekdayAverages } from '../lib/calc';
-import { type DayMap, defaultSettings, forMonth } from '../lib/model';
+import { type DayMap, dayHours, defaultSettings, forMonth, shiftHours } from '../lib/model';
 import { day, testSettings } from './fixtures';
 
 const s = testSettings();
@@ -228,5 +228,30 @@ describe('Tarife und PUSH', () => {
   });
   it('ohne PUSH-Sätze keine PUSH-Auswertung', () => {
     expect(monthStats('2026-12', {}, s, '2026-12-02').push).toBeNull();
+  });
+});
+
+describe('Stunden', () => {
+  it('Netto-Stunden aus Von/Bis/Pause', () => {
+    expect(shiftHours('09:00', '18:30', 60)).toBe(8.5);
+    expect(shiftHours('09:00', '', 0)).toBe(0);
+    expect(shiftHours('18:00', '09:00', 0)).toBe(0);
+    expect(dayHours(day({ start: '09:00', end: '17:00', frei: true }))).toBe(0);
+  });
+  it('€ pro Stunde, Tickets pro Stunde, Stundenkonto', () => {
+    const st = { ...s, hours: { week: 40, start: '', end: '', pause: 0 } }; // Mo–Sa, 1 frei → 5 Tage → 8 h Soll
+    const days = {
+      '2026-12-01': day({ vvl: 10, prov: 90, start: '09:00', end: '18:30', pause: 30 }), // 9 h
+      '2026-12-02': day({ vvl: 6, prov: 30, start: '10:00', end: '16:00' }),               // 6 h
+      '2026-12-03': day({ vvl: 4, prov: 50 }),                                              // ohne Zeit
+    };
+    const h = monthStats('2026-12', days, st, '2026-12-04').hours;
+    expect(h.total).toBe(15);
+    expect(h.days).toBe(2);
+    expect(h.provPerHour).toBe(8);
+    expect(h.ticketsPerHour).toBeCloseTo(16 / 15);
+    expect(h.perDay).toBe(8);
+    expect(h.saldo).toBe(-1);
+    expect(monthStats('2026-12', days, s, '2026-12-04').hours.saldo).toBeNull();
   });
 });
